@@ -66,22 +66,49 @@ export const getModelCapabilities = (
   ].filter(Boolean) as string[]
 }
 
+function sameCapabilities(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined
+): boolean {
+  if (!left && !right) return true
+  if (!left || !right || left.length !== right.length) return false
+  return left.every((cap, index) => cap === right[index])
+}
+
 // Listing metadata can change while the id stays the same. Keep user edits.
 export function modelFromListing(
   provider: string,
-  { id, contextLength }: DiscoveredModel,
+  { id, contextLength, capabilities }: DiscoveredModel,
   existing?: Model
 ): Model {
   if (existing) {
-    return contextLength && contextLength !== existing.contextLength
-      ? { ...existing, contextLength }
-      : existing
+    const nextContextLength =
+      contextLength && contextLength !== existing.contextLength
+        ? contextLength
+        : undefined
+    const nextCapabilities =
+      capabilities &&
+      capabilities.length > 0 &&
+      !existing._userConfiguredCapabilities &&
+      !sameCapabilities(existing.capabilities, capabilities)
+        ? capabilities
+        : undefined
+
+    if (!nextContextLength && !nextCapabilities) return existing
+    return {
+      ...existing,
+      ...(nextContextLength ? { contextLength: nextContextLength } : {}),
+      ...(nextCapabilities ? { capabilities: nextCapabilities } : {}),
+    }
   }
   return {
     id,
     model: id,
     name: id,
-    capabilities: getModelCapabilities(provider, id),
+    capabilities:
+      capabilities && capabilities.length > 0
+        ? capabilities
+        : getModelCapabilities(provider, id),
     version: '1.0',
     ...(contextLength && { contextLength }),
   }

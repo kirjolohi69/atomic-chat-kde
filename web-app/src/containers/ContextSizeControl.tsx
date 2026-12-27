@@ -32,6 +32,7 @@ import {
   readThreadCompaction,
 } from '@/lib/context-compaction'
 import { contextRoutesAbsent } from '@/lib/core-context'
+import { isCoreCompactionProvider } from '@/lib/remote-context-compaction'
 import { useChatSessions } from '@/stores/chat-session-store'
 
 interface ContextSizeControlProps {
@@ -146,7 +147,7 @@ function CompactHistoryRow({ messages }: { messages: ThreadMessage[] }) {
   )
   const canCompact =
     transport !== undefined &&
-    !contextRoutesAbsent('compact') &&
+    (!isCoreCompactionProvider(providerId) || !contextRoutesAbsent('compact')) &&
     hasCompactableHistory(messages, [
       compaction?.upToMessageId,
       transport.getHistoryStart(),

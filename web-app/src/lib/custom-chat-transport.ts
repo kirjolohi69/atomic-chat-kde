@@ -157,6 +157,14 @@ import {
 } from '@/lib/context-compaction'
 import { compactContext, measureContext } from '@/lib/core-context'
 import {
+  fetchOllamaLiveContextLength,
+  isOllamaProvider,
+} from '@/lib/ollama-metadata'
+import {
+  compactRemoteContext,
+  isCoreCompactionProvider,
+} from '@/lib/remote-context-compaction'
+import {
   CONTEXT_FIT_RATIO,
   decideOverflowAction,
   type ContextMeasureResult,
@@ -1074,24 +1082,61 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     return { isLocalProvider, shouldEnableTools, activeTools, systemWithSkills }
   }
 
-  /** `request` as the core measures it for `providerId`'s session; `undefined` when it cannot. */
-  private measureRequest(
+  /** `request` measured for `providerId`: via atomic-core for local engines, or live Ollama `/api/ps` + heuristic estimate for Ollama/Cloud. */
+  private async measureRequest(
     providerId: string,
     modelId: string,
     request: AssembledRequest,
     tools: Record<string, Tool> | undefined
-  ) {
-    const openAiTools = toOpenAiTools(tools)
-    return measureContext(providerId, modelId, {
-      messages: toOpenAiMessages({
-        system: request.system,
-        messages: request.messages,
-      }),
-      ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
-      ...(this.lastChatTemplateKwargs
-        ? { chat_template_kwargs: this.lastChatTemplateKwargs }
-        : {}),
+  ): Promise<ContextMeasureResult | undefined> {
+    if (isCoreCompactionProvider(providerId)) {
+      const openAiTools = toOpenAiTools(tools)
+      return measureContext(providerId, modelId, {
+        messages: toOpenAiMessages({
+          system: request.system,
+          messages: request.messages,
+        }),
+        ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
+        ...(this.lastChatTemplateKwargs
+          ? { chat_template_kwargs: this.lastChatTemplateKwargs }
+          : {}),
+      })
+    }
+
+    const promptTokens = estimatePromptTokensHeuristic({
+      system: request.system,
+      messages: request.messages,
+      tools,
     })
+    const state = useModelProvider.getState()
+    const provider = state.getProviderByName(providerId)
+    const model =
+      state.selectedModel?.id === modelId
+        ? state.selectedModel
+        : provider?.models.find((m) => m.id === modelId)
+
+    let windowTokens = model?.contextLength
+    if (isOllamaProvider(providerId) && provider) {
+      const live = await fetchOllamaLiveContextLength(provider, modelId)
+      if (live) {
+        windowTokens = live.contextLength
+        if (live.source === 'ps' && model && model.contextLength !== live.contextLength) {
+          state.updateProvider(providerId, {
+            models: provider.models.map((m) =>
+              m.id === modelId ? { ...m, contextLength: live.contextLength } : m
+            ),
+          })
+        }
+      }
+    }
+
+    return {
+      promptTokens,
+      exact: false,
+      ...(windowTokens !== undefined ? { windowTokens } : {}),
+      resize: 'fixed',
+      supportsPromptProgress: false,
+    }
   }
 
   /** Keep what the core measured, for the thread page and telemetry. */
@@ -1329,6 +1374,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
           compaction,
           tools: args.tools,
           reserve: args.reserve,
+          windowTokens: args.window,
+          abortSignal: args.abortSignal,
         })
         if (args.abortSignal?.aborted) return
         if (outcome.ok) {
@@ -1453,10 +1500,10 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
   }
 
   /**
-   * Ask the core to summarize the oldest turns of `prepared` (the messages
-   * the request sends, in order) with the loaded model, and store the
-   * compaction on the thread. The request carries the system prompt with the
-   * summary already in it, so a newer summary covers the older one.
+   * Summarize the oldest turns of `prepared` (the messages the request sends,
+   * in order) with the active model — via atomic-core for bundled local engines
+   * or via direct model summarization for Ollama, Cloud, and custom endpoints —
+   * and store the compaction on the thread.
    */
   private async runCompaction(args: {
     providerId: string
@@ -1468,6 +1515,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
     compaction: ThreadCompaction | undefined
     tools: Record<string, Tool> | undefined
     reserve: number
+    windowTokens?: number
+    abortSignal?: AbortSignal
   }): Promise<CompactHistoryOutcome> {
     let indexed: IndexedChatMessages
     try {
@@ -1483,11 +1532,49 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       return { ok: false, reason: 'failed' }
     }
     const openAiTools = toOpenAiTools(args.tools)
-    const outcome = await compactContext(args.providerId, args.modelId, {
-      messages: indexed.messages,
-      ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
-      reserveTokens: args.reserve,
-    })
+    let outcome:
+      | Awaited<ReturnType<typeof compactContext>>
+      | Awaited<ReturnType<typeof compactRemoteContext>>
+    if (isCoreCompactionProvider(args.providerId)) {
+      outcome = await compactContext(args.providerId, args.modelId, {
+        messages: indexed.messages,
+        ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
+        reserveTokens: args.reserve,
+      })
+    } else {
+      const state = useModelProvider.getState()
+      const provider = state.getProviderByName(args.providerId)
+      if (!provider) return { ok: false, reason: 'failed' }
+      try {
+        if (this.serviceHub) {
+          await ensureRemoteProviderReady(provider, this.serviceHub)
+        }
+        const model = await ModelFactory.createModel(args.modelId, provider, {})
+        let windowTokens = args.windowTokens
+        if (windowTokens === undefined) {
+          if (isOllamaProvider(args.providerId)) {
+            windowTokens = (
+              await fetchOllamaLiveContextLength(provider, args.modelId)
+            )?.contextLength
+          }
+          windowTokens ??=
+            state.selectedModel?.id === args.modelId
+              ? state.selectedModel.contextLength
+              : provider.models.find((m) => m.id === args.modelId)?.contextLength
+        }
+        outcome = await compactRemoteContext({
+          model,
+          messages: indexed.messages,
+          ...(openAiTools.length > 0 ? { tools: openAiTools } : {}),
+          windowTokens,
+          reserveTokens: args.reserve,
+          abortSignal: args.abortSignal,
+        })
+      } catch (error) {
+        console.warn('[chat] failed to prepare remote compaction model:', error)
+        return { ok: false, reason: 'failed' }
+      }
+    }
     if (!outcome.ok) return { ok: false, reason: outcome.reason }
     const threadIds = new Set(args.conversation.map((m) => m.id))
     const boundaryId = boundaryFromKeepFrom({

@@ -52,6 +52,8 @@ import {
   isKnownProvider,
   useProviderRegistryStore,
 } from '@/stores/provider-registry-store'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { registerRemoteProvider } from '@/utils/registerRemoteProvider'
 
 type EndpointsSearch = {
@@ -96,10 +98,14 @@ export function EndpointsPage() {
     [providers, registryReady]
   )
 
-  const mediaAvailable = useMediaCatalog((state) => state.available)
+  const mediaGenerationEnabled =
+    PlatformFeatures[PlatformFeature.MEDIA_GENERATION]
+  const catalogMediaAvailable = useMediaCatalog((state) => state.available)
+  const mediaAvailable = mediaGenerationEnabled && catalogMediaAvailable
   useEffect(() => {
+    if (!mediaGenerationEnabled) return
     void useMediaCatalog.getState().load()
-  }, [])
+  }, [mediaGenerationEnabled])
 
   const opener = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)

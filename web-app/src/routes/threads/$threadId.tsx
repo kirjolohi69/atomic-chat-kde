@@ -95,6 +95,7 @@ import {
   type OverflowRecovery,
 } from '@/lib/context-compaction'
 import { contextRoutesAbsent } from '@/lib/core-context'
+import { isCoreCompactionProvider } from '@/lib/remote-context-compaction'
 import { CompactionDivider } from '@/containers/CompactionDivider'
 import {
   DEFAULT_CTX_LEN,
@@ -542,7 +543,8 @@ function ThreadDetail() {
               chatMessagesRef.current,
               turnProvider
             ),
-            compactionAbsent: contextRoutesAbsent(),
+            compactionAbsent:
+              isCoreCompactionProvider(turnProvider) && contextRoutesAbsent(),
           })
           if (recovery.kind !== 'none') {
             const partialText = message.parts
@@ -1661,7 +1663,8 @@ function ThreadDetail() {
         chatMessagesRef.current,
         selectedProvider
       ),
-      compactionAbsent: contextRoutesAbsent(),
+      compactionAbsent:
+        isCoreCompactionProvider(selectedProvider) && contextRoutesAbsent(),
     })
     if (recovery.kind === 'expand') {
       overflowRecoveryRef.current = true
@@ -1906,7 +1909,7 @@ function ThreadDetail() {
     shorteningAvailable &&
     compactsHistory(selectedProvider) &&
     compactionFailedTurn !== autoCompactionKey(threadId, chatMessages) &&
-    !contextRoutesAbsent()
+    (!isCoreCompactionProvider(selectedProvider) || !contextRoutesAbsent())
 
   return (
     <ChatThreadLayout

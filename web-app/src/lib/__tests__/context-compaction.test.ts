@@ -83,7 +83,9 @@ describe('compactsHistory', () => {
     ['vllm', true],
     ['foundry-local', true],
     ['foundation-models', true],
-    ['openai', false],
+    ['ollama', true],
+    ['openai', true],
+    ['', false],
     [undefined, false],
   ])('%s → %s', (provider, expected) => {
     expect(compactsHistory(provider)).toBe(expected)
@@ -434,14 +436,21 @@ describe('planOverflowRecovery', () => {
     ).toEqual({ kind: 'expand' })
   })
 
-  it('leaves a cloud model to the error card', () => {
+  it('compacts Ollama and cloud models on overflow when older turns exist', () => {
+    expect(
+      planOverflowRecovery({
+        ...base,
+        providerId: 'ollama',
+        measure: undefined,
+      })
+    ).toEqual({ kind: 'compact' })
     expect(
       planOverflowRecovery({
         ...base,
         providerId: 'openai',
         measure: undefined,
       })
-    ).toEqual({ kind: 'none' })
+    ).toEqual({ kind: 'compact' })
   })
 })
 

@@ -203,12 +203,19 @@ describe('ContextSizeControl — Compact history', () => {
     ).toBeDisabled()
   })
 
-  it('is not offered for a cloud model', () => {
+  it('is offered for Ollama and cloud models', () => {
     seedSession()
+    selectProvider('ollama', false)
+    tokens.windowTokens = 32768
+    const { unmount } = render(<ContextSizeControl messages={history} />)
+    openPopover()
+    expect(screen.getByTestId('context-compact-row')).toBeInTheDocument()
+    unmount()
+
     selectProvider('openai')
     render(<ContextSizeControl messages={history} />)
     openPopover()
-    expect(screen.queryByTestId('context-compact-row')).toBeNull()
+    expect(screen.getByTestId('context-compact-row')).toBeInTheDocument()
   })
 
   it('shows a measured window for an engine without a context setting', () => {

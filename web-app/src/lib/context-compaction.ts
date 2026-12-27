@@ -91,12 +91,12 @@ export function appliedCompaction(
 }
 
 /**
- * Whether a thread's stored compaction is used for `providerId`: every local
- * engine compacts; a cloud model has a window of its own and gets the whole
- * history.
+ * Whether a thread's stored compaction is used for `providerId`: supported for
+ * every active provider (local engines via atomic-core, and Ollama / Cloud /
+ * custom endpoints via client-side summarization).
  */
 export function compactsHistory(providerId: string | undefined): boolean {
-  return contextSupport(providerId).resize !== undefined
+  return Boolean(providerId && providerId.trim().length > 0)
 }
 
 /**
@@ -319,8 +319,8 @@ export function planOverflowRecovery(args: {
   /** The core answered the compaction routes with a 404 lately. */
   compactionAbsent: boolean
 }): OverflowRecovery {
+  if (!compactsHistory(args.providerId)) return { kind: 'none' }
   const support = contextSupport(args.providerId)
-  if (support.resize === undefined) return { kind: 'none' }
   const measure =
     args.measure &&
     args.measure.providerId === args.providerId &&

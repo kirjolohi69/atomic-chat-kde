@@ -24,6 +24,7 @@ import { isEngineHidden } from '@/lib/provider-visibility'
 import { getProviderTitle } from '@/lib/utils'
 import { ownLocalApiServerUrl } from '@/lib/local-api-self-reference'
 import { splashModelDisplay } from '@/lib/model-display-name'
+import { enrichOllamaModels, isOllamaProvider } from '@/lib/ollama-metadata'
 import type { SplashJob } from '@/services/splash/install'
 
 /**
@@ -657,10 +658,13 @@ export class TauriProvidersService extends DefaultProvidersService {
             timeoutSecs: 30,
           })
           const models = extractModels(rawText, label)
+          const enriched = isOllamaProvider(provider.provider)
+            ? await enrichOllamaModels(provider, models, headers)
+            : models
           console.info(
-            `[providers:${provider.provider}] parsed ${models.length} models (url=${url}, attempt=${attempt})`
+            `[providers:${provider.provider}] parsed ${enriched.length} models (url=${url}, attempt=${attempt})`
           )
-          return models
+          return enriched
         } catch (err) {
           lastError = err
           const msg = err instanceof Error ? err.message : String(err)

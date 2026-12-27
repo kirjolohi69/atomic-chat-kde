@@ -20,7 +20,7 @@ export type EndpointCheckResult = {
   responseBody?: string
 }
 
-export type DiscoveredModel = Pick<Model, 'id' | 'contextLength'>
+export type DiscoveredModel = Pick<Model, 'id' | 'contextLength' | 'capabilities'>
 
 export interface ProvidersService {
   getProviders(

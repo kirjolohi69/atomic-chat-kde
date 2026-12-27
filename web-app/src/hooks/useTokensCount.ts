@@ -12,16 +12,25 @@ import {
   compactsHistory,
   readThreadCompaction,
 } from '@/lib/context-compaction'
+import { contextSupport } from '@/lib/context-support'
 import {
   summaryBlock,
   type ContextChatMessage,
 } from '@/lib/core-context-contract'
 import { measureContext } from '@/lib/core-context'
+import {
+  fetchOllamaLiveContextLength,
+  isOllamaProvider,
+} from '@/lib/ollama-metadata'
+import {
+  MESSAGE_TEMPLATE_OVERHEAD_TOKENS,
+  estimateTokens,
+} from '@/lib/prompt-size'
 
 export interface TokenCountData {
   tokenCount: number
   maxTokens?: number
-  /** The window the core measured the session at (`context/measure`), when it did. */
+  /** The window the core or live Ollama `/api/ps` measured the session at, when it did. */
   windowTokens?: number
   percentage?: number
   isNearLimit: boolean
@@ -58,11 +67,25 @@ const getInlineFileContents = (
 /**
  * How the meter counts `providerId`'s prompt: `llamacpp` through the engine's
  * own tokenizer (`getTokensCount`), `core` through the core's
- * `context/measure` (every other local engine), `none` for a cloud model.
+ * `context/measure` (every other local engine), `estimate` for Ollama and
+ * Cloud providers, or `none` when no provider is selected.
  */
-function tokenCounter(providerId: string): 'llamacpp' | 'core' | 'none' {
+function tokenCounter(
+  providerId: string
+): 'llamacpp' | 'core' | 'estimate' | 'none' {
+  if (!providerId) return 'none'
   if (isLlamacppProvider(providerId)) return 'llamacpp'
-  return compactsHistory(providerId) ? 'core' : 'none'
+  if (contextSupport(providerId).resize !== undefined) return 'core'
+  return 'estimate'
+}
+
+function estimateMeasureMessagesTokens(
+  messages: readonly ContextChatMessage[]
+): number {
+  return messages.reduce((sum, message) => {
+    const content = typeof message.content === 'string' ? message.content : ''
+    return sum + estimateTokens(content) + MESSAGE_TEMPLATE_OVERHEAD_TOKENS
+  }, 0)
 }
 
 const asText = (value: unknown): string =>
@@ -257,31 +280,107 @@ export const useTokensCount = (
     return result
   }, [countedHistory, prompt, uploadedFiles])
 
+  const [ollamaWindowTokens, setOllamaWindowTokens] = useState<
+    number | undefined
+  >(undefined)
+
+  useEffect(() => {
+    if (!selectedModel?.id || !isOllamaProvider(selectedProvider)) {
+      setOllamaWindowTokens(undefined)
+      return
+    }
+    let cancelled = false
+    const provider = useModelProvider
+      .getState()
+      .getProviderByName(selectedProvider)
+    if (!provider?.base_url) {
+      setOllamaWindowTokens(undefined)
+      return
+    }
+    const modelId = selectedModel.id
+    void fetchOllamaLiveContextLength(provider, modelId).then((live) => {
+      if (cancelled) return
+      if (!live) return
+      setOllamaWindowTokens(live.contextLength)
+      // When Ollama reports an active runtime window via `/api/ps` (which
+      // reflects `OLLAMA_CONTEXT_LENGTH` set at launch), sync it onto the
+      // model entry so every view and preflight check sees the live value.
+      if (live.source === 'ps') {
+        const current = useModelProvider
+          .getState()
+          .getProviderByName(selectedProvider)
+        const existing = current?.models.find((m) => m.id === modelId)
+        if (current && existing && existing.contextLength !== live.contextLength) {
+          useModelProvider.getState().updateProvider(selectedProvider, {
+            models: current.models.map((m) =>
+              m.id === modelId ? { ...m, contextLength: live.contextLength } : m
+            ),
+          })
+        }
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedProvider, selectedModel?.id, messages.length])
+
   const getMaxTokens = useCallback(() => {
     const maxTokensValue =
       selectedModel?.settings?.ctx_len?.controller_props?.value
     if (typeof maxTokensValue === 'string') {
       const parsed = parseInt(maxTokensValue, 10)
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+      if (Number.isFinite(parsed) && parsed > 0) return parsed
     }
     if (typeof maxTokensValue === 'number' && maxTokensValue > 0) {
       return maxTokensValue
     }
+    if (
+      typeof selectedModel?.contextLength === 'number' &&
+      Number.isFinite(selectedModel.contextLength) &&
+      selectedModel.contextLength > 0
+    ) {
+      return selectedModel.contextLength
+    }
     return undefined
-  }, [selectedModel?.settings?.ctx_len?.controller_props?.value])
+  }, [
+    selectedModel?.settings?.ctx_len?.controller_props?.value,
+    selectedModel?.contextLength,
+  ])
 
   // Debounced calculation that includes current prompt
   const runTokenCalculation = useCallback(async () => {
     const modelId = selectedModel?.id
-    const maxTokensNum = getMaxTokens()
+    const maxTokensNum = ollamaWindowTokens ?? getMaxTokens()
     const counter = tokenCounter(selectedProvider)
 
     if (!modelId || counter === 'none' || messagesWithPrompt.length === 0) {
       setTokenData({
         tokenCount: 0,
         maxTokens: maxTokensNum,
+        ...(ollamaWindowTokens !== undefined
+          ? { windowTokens: ollamaWindowTokens }
+          : {}),
         loading: false,
         isNearLimit: false,
+      })
+      return
+    }
+
+    if (counter === 'estimate') {
+      const tokenCount = estimateMeasureMessagesTokens(
+        toMeasureMessages(messagesWithPrompt)
+      )
+      const windowTokens = ollamaWindowTokens
+      const maxTokens = windowTokens ?? maxTokensNum
+      const percentage = maxTokens ? (tokenCount / maxTokens) * 100 : undefined
+      const isNearLimit = percentage ? percentage > 85 : false
+      setTokenData({
+        tokenCount,
+        maxTokens,
+        windowTokens,
+        percentage,
+        isNearLimit,
+        loading: false,
       })
       return
     }
@@ -303,7 +402,12 @@ export const useTokensCount = (
       ctxLenRaw: selectedModel?.settings?.ctx_len,
     })
 
-    setTokenData((prev) => ({ ...prev, loading: true, error: undefined, maxTokens: maxTokensNum }))
+    setTokenData((prev) => ({
+      ...prev,
+      loading: true,
+      error: undefined,
+      maxTokens: maxTokensNum,
+    }))
 
     try {
       let tokenCount: number
@@ -356,10 +460,12 @@ export const useTokensCount = (
     }
   }, [
     selectedModel?.id,
+    selectedModel?.settings?.ctx_len,
     selectedProvider,
     messagesWithPrompt,
     serviceHub,
     getMaxTokens,
+    ollamaWindowTokens,
   ])
 
   useEffect(() => {
@@ -388,9 +494,13 @@ export const useTokensCount = (
         void latestCalculationRef.current?.()
       }, 500) // 500ms debounce to reduce repeated token calculations
     } else {
+      const maxTokens = ollamaWindowTokens ?? getMaxTokens()
       setTokenData({
         tokenCount: 0,
-        maxTokens: getMaxTokens(),
+        maxTokens,
+        ...(ollamaWindowTokens !== undefined
+          ? { windowTokens: ollamaWindowTokens }
+          : {}),
         loading: false,
         isNearLimit: false,
       })
@@ -409,6 +519,7 @@ export const useTokensCount = (
     messagesWithPrompt.length,
     messagesWithPrompt,
     getMaxTokens,
+    ollamaWindowTokens,
   ])
 
   // Manual calculation function (for click events)

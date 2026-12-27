@@ -30,6 +30,8 @@ import {
 } from '@/lib/cloud-providers'
 import { refreshProviderModels } from '@/lib/refresh-provider-models'
 import { cn } from '@/lib/utils'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { useMediaCatalog } from '@/stores/media-catalog-store'
 import {
   isKnownProvider,
@@ -210,10 +212,14 @@ export function CloudPage() {
   )
 
   // The core's media catalog: which providers make images or video, and with which models.
-  const mediaAvailable = useMediaCatalog((state) => state.available)
+  const mediaGenerationEnabled =
+    PlatformFeatures[PlatformFeature.MEDIA_GENERATION]
+  const catalogMediaAvailable = useMediaCatalog((state) => state.available)
+  const mediaAvailable = mediaGenerationEnabled && catalogMediaAvailable
   useEffect(() => {
+    if (!mediaGenerationEnabled) return
     void useMediaCatalog.getState().load()
-  }, [])
+  }, [mediaGenerationEnabled])
 
   const clearSelection = useCallback(() => {
     navigate({ to: route.cloud.index, search: {}, replace: true })
