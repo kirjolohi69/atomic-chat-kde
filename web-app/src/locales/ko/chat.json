@@ -1,0 +1,144 @@
+{
+  "runSettings": {
+    "openInModels": "모델에서 열기",
+    "title": "어시스턴트 설정",
+    "open": "어시스턴트 설정 열기",
+    "close": "어시스턴트 설정 닫기",
+    "assistant": "어시스턴트",
+    "assistantScope": "지침과 샘플링 설정은 이 어시스턴트에 저장됩니다.",
+    "modelScope": "변경 사항은 선택한 로컬 모델에 적용됩니다."
+  },
+  "workspacePreview": {
+    "code": "코드"
+  },
+  "tabs": {
+    "label": "열린 채팅",
+    "moveEarlier": "탭을 앞으로 이동",
+    "moveLater": "탭을 뒤로 이동",
+    "closeSingle": "탭 닫기",
+    "close": "‘{{title}}’ 탭 닫기",
+    "closePane": "창 닫기",
+    "dropLeft": "왼쪽에 열기",
+    "dropRight": "오른쪽에 열기",
+    "historyUnavailable": "이 대화를 불러올 수 없습니다."
+  },
+  "composer": {
+    "add": "추가",
+    "file": "파일",
+    "webSearch": "웹 검색",
+    "disableWebSearch": "웹 검색 끄기",
+    "disableReasoning": "추론 끄기",
+    "reasoningRequired": "이 모델은 항상 추론을 사용합니다",
+    "searchNotConfigured": "설정에서 검색 제공업체를 연결하세요",
+    "searchUnsupported": "도구를 지원하는 모델을 선택하세요"
+  },
+  "githubStar": {
+    "title": "Atomic Chat이 마음에 드시나요?",
+    "description": "스타를 남기면 더 많은 사람이 이 프로젝트를 발견할 수 있어요.",
+    "action": "GitHub에서 스타 주기"
+  },
+  "pi": {
+    "needsInput": "입력 대기",
+    "cloneTask": "작업 복제",
+    "cloneTitle": "사본 — {{title}}",
+    "cloneWait": "현재 턴이 끝날 때까지 기다려 주세요.",
+    "yourAnswer": "직접 입력",
+    "skipQuestions": "모두 건너뛰기",
+    "questionSkipped": "건너뜀",
+    "inputRequired": "에이전트가 답변을 기다리고 있습니다",
+    "composerActions": "채팅 작업",
+    "openPlan": "측면 패널에서 계획 열기",
+    "returnPlan": "채팅에 계획 다시 표시",
+    "downloadPlan": "Markdown 다운로드",
+    "exportFailed": "계획을 저장할 수 없습니다.",
+    "planChanges": "계획에서 변경할 점을 입력하세요…",
+    "implementPrompt": "이 계획을 실행할까요?",
+    "planMode": "계획",
+    "exitPlanMode": "계획 모드 종료",
+    "executePlan": "계획 실행"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "작업 디렉터리",
+    "choose": "폴더 선택",
+    "projectFiles": "프로젝트 파일",
+    "openFiles": "파일 패널 열기",
+    "closeFiles": "파일 패널 닫기",
+    "expandFolder": "{{name}} 펼치기",
+    "collapseFolder": "{{name}} 접기",
+    "directoryUnavailable": "폴더를 불러올 수 없습니다. 목록을 새로 고친 후 다시 시도하세요."
+  },
+  "welcome": "안녕하세요, 잘 지내시나요?",
+  "moreMessageActions": "메시지 추가 작업",
+  "confirmMessageDeletion": "이 메시지를 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
+  "agentHeadings": {
+    "delegate": "<agent>에이전트</agent>에게 작업을 맡기세요",
+    "start": "<agent>에이전트</agent>가 무엇부터 할까요?",
+    "project": "<agent>에이전트</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "좋은 아침이에요"
+    },
+    "afternoon": {
+      "welcome": "좋은 오후예요"
+    },
+    "evening": {
+      "welcome": "좋은 저녁이에요"
+    },
+    "night": {
+      "welcome": "아직 깨어 계신가요?"
+    }
+  },
+  "homeHeading": "무엇을 함께 해결해 볼까요?",
+  "description": "오늘 무엇을 도와드릴까요?",
+  "temporaryChat": "임시 채팅",
+  "temporaryChatDescription": "채팅 기록에 저장되지 않는 임시 대화를 시작합니다.",
+  "status": {
+    "empty": "채팅을 찾을 수 없습니다"
+  },
+  "sendMessage": "메시지 보내기",
+  "replyGate": {
+    "sendHint": "답장에 사용할 모델 선택",
+    "sendWith": "{{model}}(으)로 보내기"
+  },
+  "newConversation": "새 대화",
+  "clearHistory": "기록 지우기",
+  "activity": {
+    "actionErrors": "실패한 작업: {{total}}개 중 {{failed}}개",
+    "completedActions": "작업 {{count}}개 완료"
+  },
+  "agentMode": {
+    "menuItem": "에이전트 모드",
+    "agent": "에이전트",
+    "turnOff": "에이전트 모드 끄기",
+    "providerUnavailable": "에이전트 모드에는 로컬 모델 또는 API 키가 설정된 클라우드 제공자가 필요합니다.",
+    "providerKeyMissing": "에이전트 모드를 사용하려면 설정에서 이 제공자의 API 키를 추가하세요."
+  },
+  "agentErrors": {
+    "localModelRequired": "에이전트를 실행하기 전에 이 모델을 불러오세요.",
+    "providerUnavailableDescription": "로컬 모델이나 API 키가 설정된 클라우드 제공자를 선택하세요.",
+    "providerKeyMissing": "설정에서 이 제공자의 API 키를 추가한 뒤 다시 시도하세요.",
+    "localServerRequired": "클라우드 모델로 에이전트 모드를 사용하려면 로컬 API 서버가 필요합니다. 설정에서 시작하세요."
+  },
+  "docCitation": {
+    "document": "문서",
+    "removedDocument": "삭제된 문서",
+    "passage": "구절 {{passage}}",
+    "passageOf": "구절 {{passage}} / {{total}}",
+    "removedFromProject": "이 문서는 프로젝트에서 삭제되었습니다. 아래는 답변의 근거가 된 구절입니다.",
+    "removedFromChat": "이 문서는 채팅에서 삭제되었습니다. 아래는 답변의 근거가 된 구절입니다.",
+    "open": "문서 열기",
+    "showInFolder": "폴더에서 보기",
+    "openFailed": "{{name}}을(를) 열 수 없습니다",
+    "openFailedDescription": "파일이 이동되었거나 삭제되었을 수 있습니다.",
+    "chipLabel": "출처: {{name}}, 구절 {{passage}}"
+  },
+  "turnRecovery": {
+    "retry": "다시 시도",
+    "details": "자세히",
+    "genericTitle": "응답 생성 중 오류가 발생했습니다",
+    "genericMessage": "답변이 끝나기 전에 모델이 오류를 보고했습니다. 다시 시도하면 메시지를 다시 보냅니다. 오류 내용은 '자세히'에서 확인할 수 있습니다.",
+    "settingsRestartTitle": "설정 변경으로 모델이 다시 시작되었습니다",
+    "settingsRestartMessage": "답변하는 동안 설정을 변경해 {{model}}이(가) 다시 시작되었습니다. 다시 시도하면 메시지를 다시 보냅니다."
+  }
+}

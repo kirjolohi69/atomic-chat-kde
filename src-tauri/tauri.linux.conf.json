@@ -1,0 +1,46 @@
+{
+  "app": {
+    "enableGTKAppId": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Atomic Chat",
+        "width": 1200,
+        "minWidth": 1024,
+        "height": 800,
+        "minHeight": 740,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "transparent": false,
+        "decorations": true,
+        "dragDropEnabled": true
+      }
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["atomic-chat"] }
+    }
+  },
+  "bundle": {
+    "targets": ["appimage"],
+    "resources": [
+      "resources/pre-install/**/*",
+      "resources/LICENSE",
+      "resources/agent-skills/**/*",
+      "resources/bin/sqlite-vec.so",
+      "licenses/cloudflared-LICENSE.txt"
+    ],
+    "externalBin": ["resources/bin/uv", "resources/bin/cloudflared"],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "build-utils/atomic-chat.desktop"
+      },
+      "appimage": {
+        "bundleMediaFramework": true,
+        "files": {}
+      }
+    }
+  }
+}

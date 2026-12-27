@@ -1,0 +1,144 @@
+{
+  "runSettings": {
+    "openInModels": "在模型中打开",
+    "title": "助手设置",
+    "open": "打开助手设置",
+    "close": "关闭助手设置",
+    "assistant": "助手",
+    "assistantScope": "指令和采样设置将保存到此助手。",
+    "modelScope": "更改将应用于所选的本地模型。"
+  },
+  "workspacePreview": {
+    "code": "代码"
+  },
+  "tabs": {
+    "label": "已打开的聊天",
+    "moveEarlier": "向前移动标签页",
+    "moveLater": "向后移动标签页",
+    "closeSingle": "关闭标签页",
+    "close": "关闭“{{title}}”标签页",
+    "closePane": "关闭窗格",
+    "dropLeft": "在左侧打开",
+    "dropRight": "在右侧打开",
+    "historyUnavailable": "无法加载此对话。"
+  },
+  "composer": {
+    "add": "添加",
+    "file": "文件",
+    "webSearch": "搜索网页",
+    "disableWebSearch": "关闭网页搜索",
+    "disableReasoning": "关闭推理",
+    "reasoningRequired": "此模型始终使用推理",
+    "searchNotConfigured": "请在设置中连接搜索服务提供商",
+    "searchUnsupported": "请选择支持工具的模型"
+  },
+  "githubStar": {
+    "title": "喜欢 Atomic Chat 吗？",
+    "description": "点一颗星，让更多人发现这个项目。",
+    "action": "在 GitHub 上点个星"
+  },
+  "pi": {
+    "needsInput": "等待输入",
+    "cloneTask": "克隆任务",
+    "cloneTitle": "副本 — {{title}}",
+    "cloneWait": "请等待当前轮次结束。",
+    "yourAnswer": "自定义回答",
+    "skipQuestions": "全部跳过",
+    "questionSkipped": "已跳过",
+    "inputRequired": "智能体正在等待你的回答",
+    "composerActions": "聊天操作",
+    "openPlan": "在侧边栏打开计划",
+    "returnPlan": "返回聊天查看计划",
+    "downloadPlan": "下载 Markdown",
+    "exportFailed": "无法保存计划。",
+    "planChanges": "想对计划做哪些调整？",
+    "implementPrompt": "执行此计划？",
+    "planMode": "计划",
+    "exitPlanMode": "退出规划模式",
+    "executePlan": "执行计划"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "工作目录",
+    "choose": "选择文件夹",
+    "projectFiles": "项目文件",
+    "openFiles": "打开文件侧栏",
+    "closeFiles": "关闭文件侧栏",
+    "expandFolder": "展开 {{name}}",
+    "collapseFolder": "折叠 {{name}}",
+    "directoryUnavailable": "无法加载此文件夹。请刷新后重试。"
+  },
+  "welcome": "嗨，你好吗？",
+  "moreMessageActions": "更多消息操作",
+  "confirmMessageDeletion": "删除这条消息？此操作无法撤销。",
+  "agentHeadings": {
+    "delegate": "给<agent>智能体</agent>分配任务",
+    "start": "<agent>智能体</agent>从哪里开始？",
+    "project": "<agent>智能体</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "早上好"
+    },
+    "afternoon": {
+      "welcome": "下午好"
+    },
+    "evening": {
+      "welcome": "晚上好"
+    },
+    "night": {
+      "welcome": "还没睡吗？"
+    }
+  },
+  "homeHeading": "我们一起解决什么问题？",
+  "description": "今天我能为您做些什么？",
+  "status": {
+    "empty": "未找到聊天"
+  },
+  "sendMessage": "发送消息",
+  "replyGate": {
+    "sendHint": "选择用于回复的模型",
+    "sendWith": "使用 {{model}} 发送"
+  },
+  "newConversation": "新对话",
+  "clearHistory": "清除历史记录",
+  "activity": {
+    "actionErrors": "操作失败：共 {{total}} 项，失败 {{failed}} 项",
+    "completedActions": "已完成 {{count}} 项操作"
+  },
+  "temporaryChat": "临时聊天",
+  "temporaryChatDescription": "开始一个临时对话，不会保存到您的聊天历史记录中。",
+  "agentMode": {
+    "menuItem": "智能体模式",
+    "agent": "智能体",
+    "turnOff": "关闭智能体模式",
+    "providerUnavailable": "智能体模式需要本地模型，或已配置 API 密钥的云端提供商。",
+    "providerKeyMissing": "请在设置中为该提供商添加 API 密钥后使用智能体模式。"
+  },
+  "agentErrors": {
+    "localModelRequired": "请先加载该模型，再运行智能体。",
+    "providerUnavailableDescription": "请选择本地模型，或已配置 API 密钥的云端提供商。",
+    "providerKeyMissing": "请在设置中为该提供商添加 API 密钥后重试。",
+    "localServerRequired": "使用云端模型运行智能体需要本地 API 服务器，请在设置中启动。"
+  },
+  "docCitation": {
+    "document": "文档",
+    "removedDocument": "已移除的文档",
+    "passage": "第 {{passage}} 段",
+    "passageOf": "第 {{passage}} 段，共 {{total}} 段",
+    "removedFromProject": "此文档已从项目中移除。下方是回答所依据的段落。",
+    "removedFromChat": "此文档已从对话中移除。下方是回答所依据的段落。",
+    "open": "打开文档",
+    "showInFolder": "在文件夹中显示",
+    "openFailed": "无法打开 {{name}}",
+    "openFailedDescription": "文件可能已被移动或删除。",
+    "chipLabel": "来源：{{name}}，第 {{passage}} 段"
+  },
+  "turnRecovery": {
+    "retry": "重试",
+    "details": "详细信息",
+    "genericTitle": "生成回复时出错",
+    "genericMessage": "模型在回答完成前报告了错误。点击重试即可重新发送您的消息；错误内容见“详细信息”。",
+    "settingsRestartTitle": "设置更改后模型已重启",
+    "settingsRestartMessage": "您在 {{model}} 回答时更改了设置，导致它重启。点击重试即可重新发送您的消息。"
+  }
+}

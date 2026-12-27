@@ -1,0 +1,185 @@
+name: Build KDE Portable Linux Bundle
+
+on:
+  push:
+    branches:
+      - main
+      - 'kde-*'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      build_bundle:
+        description: 'Build full native Linux single-folder .tar.zst artifact'
+        required: false
+        default: true
+        type: boolean
+      target_cpu:
+        description: 'Target CPU microarchitecture (x86-64-v4 for i7-11700K/CachyOS, x86-64-v3, or x86-64)'
+        required: false
+        default: 'x86-64-v4'
+        type: choice
+        options:
+          - x86-64-v4
+          - x86-64-v3
+          - x86-64
+
+concurrency:
+  group: kde-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify KDE Portable & Packaging Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri/GTK system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libglib2.0-dev \
+            libdbus-1-dev \
+            libsoup-3.0-dev \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libasound2-dev \
+            pkg-config \
+            shellcheck
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Lint shell scripts
+        run: |
+          bash -n packaging/kde/atomic-chat-kde
+          bash -n packaging/kde/desktop-integration.sh
+          bash -n scripts/install-kde-portable.sh
+          bash -n scripts/sync-upstream.sh
+          shellcheck -x packaging/kde/atomic-chat-kde packaging/kde/desktop-integration.sh scripts/install-kde-portable.sh scripts/sync-upstream.sh
+
+      - name: Run Node packaging and KDE portable tests
+        run: |
+          node --test tests/e2e-config.test.mjs tests/kde-portable.test.mjs
+
+      - name: Run Rust unit tests for portable & KDE modules
+        env:
+          TAURI_CONFIG: '{"bundle":{"icon":["icons/icon.png"]}}'
+        run: |
+          make stub-resources
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::portable::tests -- --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::kde_env::tests -- --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::process_env::tests -- --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::webview_store::tests -- --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::updater::package_managed::tests -- --test-threads=1
+
+  build-portable-bundle:
+    name: Build Single-Folder Linux Bundle (${{ inputs.target_cpu || 'x86-64-v4' }})
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.build_bundle != false ||
+      github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    env:
+      TARGET_CPU: ${{ inputs.target_cpu || 'x86-64-v4' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            mold \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libglib2.0-dev \
+            libdbus-1-dev \
+            libsoup-3.0-dev \
+            libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libasound2-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            libgomp1 \
+            pkg-config \
+            patchelf \
+            unzip \
+            zstd
+
+      - name: Install Python Pillow for icon generation
+        run: python3 -m pip install --break-system-packages --user Pillow
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Configure Yarn 4
+        run: |
+          corepack enable
+          corepack prepare yarn@4.5.3 --activate
+          yarn config set -H enableImmutableInstalls false
+
+      - name: Build JS packages, download sidecars & core, compile native binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENABLE_SYSTEM_TRAY_ICON: 'true'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '3'
+          CARGO_PROFILE_RELEASE_LTO: 'thin'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '4'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: 'off'
+          CARGO_BUILD_JOBS: '4'
+          NODE_OPTIONS: '--max-old-space-size=4096'
+        run: |
+          # Scope x86-64-v4 flags strictly to the target triple so Cargo build.rs
+          # scripts and proc-macros still run natively on GitHub runners without AVX-512.
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C target-cpu=${TARGET_CPU} -C link-arg=-fuse-ld=mold"
+          export CFLAGS_x86_64_unknown_linux_gnu="-O3 -march=${TARGET_CPU}"
+          export CXXFLAGS_x86_64_unknown_linux_gnu="-O3 -march=${TARGET_CPU}"
+          yarn install
+          yarn build:tauri:plugin:api
+          yarn build:core
+          yarn build:extensions
+          yarn download:bin
+          yarn download:core
+          yarn build:icon
+          yarn copy:assets:tauri
+          node scripts/download-core.mjs --verify-only
+          yarn tauri build --no-bundle --target x86_64-unknown-linux-gnu --config src-tauri/tauri.linux.conf.json
+
+      - name: Assemble single-folder portable tarball
+        run: |
+          node scripts/package-kde-portable.mjs \
+            --binary src-tauri/target/x86_64-unknown-linux-gnu/release/Atomic-Chat \
+            --out dist/atomic-chat-kde \
+            --archive "dist/atomic-chat-kde-linux-${TARGET_CPU}.tar.zst"
+
+      - name: Upload portable bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: atomic-chat-kde-linux-${{ env.TARGET_CPU }}
+          path: dist/atomic-chat-kde-linux-${{ env.TARGET_CPU }}.tar.zst
+          retention-days: 30

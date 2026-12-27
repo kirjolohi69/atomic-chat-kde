@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Launcher for a self-contained single-folder Atomic Chat KDE install.
+# All runtime state (models, chats, webview storage, caches, logs) stays inside
+# this folder under ./profile/.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+BIN="$SCRIPT_DIR/bin/Atomic-Chat"
+
+usage() {
+  cat <<EOF
+Atomic Chat KDE (self-contained single-folder install)
+Install root: $SCRIPT_DIR
+
+Usage:
+  $(basename "$0") [options] [-- app-args...]
+
+Options:
+  --graphics=MODE      Override graphics mode: auto | gpu | safe | software | x11
+  --no-blur            Disable CSS backdrop-filter blur in WebKitGTK
+  --no-tray            Disable KDE system tray icon for this launch
+  --quit-on-close      Quit immediately when closing the window
+  --reject-colrv1      Enable scoped Fontconfig COLRv1 emoji rejection guard
+  --diagnose           Print KDE/Wayland/NVIDIA/WebKitGTK/portable diagnostics
+  --desktop-install    Register KDE Application Launcher (.desktop) entry
+  --desktop-uninstall  Remove KDE Application Launcher (.desktop) entry
+  --desktop-status     Show KDE Application Launcher integration status
+  -h, --help           Show this help message
+
+Persistent settings live in:
+  $SCRIPT_DIR/kde.env
+EOF
+}
+
+print_diagnostics() {
+  echo "=== Atomic Chat KDE Diagnostics ==="
+  echo "Install root       : $SCRIPT_DIR"
+  echo "Portable marker    : $([ -f "$SCRIPT_DIR/atomic-chat-portable" ] && echo present || echo MISSING)"
+  echo "Binary             : $BIN ($([ -x "$BIN" ] && echo executable || echo MISSING))"
+  echo "kde.env            : $([ -f "$SCRIPT_DIR/kde.env" ] && echo present || echo absent)"
+  echo "Profile dir        : $SCRIPT_DIR/profile"
+  echo ""
+  echo "Session / Desktop:"
+  echo "  XDG_CURRENT_DESKTOP = ${XDG_CURRENT_DESKTOP:-<unset>}"
+  echo "  XDG_SESSION_TYPE    = ${XDG_SESSION_TYPE:-<unset>}"
+  echo "  KDE_FULL_SESSION    = ${KDE_FULL_SESSION:-<unset>}"
+  echo "  WAYLAND_DISPLAY     = ${WAYLAND_DISPLAY:-<unset>}"
+  echo "  DISPLAY             = ${DISPLAY:-<unset>}"
+  echo ""
+  echo "CPU / Memory:"
+  if [ -r /proc/cpuinfo ]; then
+    local cpu_flags cpu_isa="x86-64"
+    cpu_flags="$(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || true)"
+    if [[ "$cpu_flags" == *" avx512f "* && "$cpu_flags" == *" avx512bw "* && "$cpu_flags" == *" avx512cd "* && "$cpu_flags" == *" avx512dq "* && "$cpu_flags" == *" avx512vl "* ]]; then
+      cpu_isa="x86-64-v4 (AVX-512)"
+    elif [[ "$cpu_flags" == *" avx2 "* && "$cpu_flags" == *" bmi2 "* && "$cpu_flags" == *" fma "* ]]; then
+      cpu_isa="x86-64-v3 (AVX2)"
+    fi
+    echo "  CPU model           : $(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)"
+    echo "  CPU ISA level       : $cpu_isa"
+  fi
+  if [ -r /proc/meminfo ]; then
+    echo "  System RAM          : $(awk '/^MemTotal:/ { printf "%.1f GiB\n", $2 / 1048576 }' /proc/meminfo)"
+  fi
+  echo ""
+  echo "GPU / Driver:"
+  if [ -r /sys/module/nvidia/version ]; then
+    echo "  NVIDIA kernel module: $(cat /sys/module/nvidia/version)"
+  elif [ -r /proc/driver/nvidia/version ]; then
+    echo "  NVIDIA driver       : $(head -n 1 /proc/driver/nvidia/version)"
+  else
+    echo "  NVIDIA driver       : not detected"
+  fi
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    echo "  nvidia-smi          : $(nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null | head -n 1 || echo unavailable)"
+  fi
+  echo ""
+  echo "System libraries:"
+  if command -v pkg-config >/dev/null 2>&1; then
+    echo "  webkit2gtk-4.1      : $(pkg-config --modversion webkit2gtk-4.1 2>/dev/null || echo not-in-pkgconfig)"
+    echo "  gtk+-3.0            : $(pkg-config --modversion gtk+-3.0 2>/dev/null || echo not-in-pkgconfig)"
+  fi
+  if command -v pacman >/dev/null 2>&1; then
+    echo "  pacman webkit2gtk   : $(pacman -Q webkit2gtk-4.1 2>/dev/null || echo not-installed)"
+    echo "  pacman portal-kde   : $(pacman -Q xdg-desktop-portal-kde 2>/dev/null || echo not-installed)"
+    echo "  pacman appindicator : $(pacman -Q libayatana-appindicator 2>/dev/null || echo not-installed)"
+    echo "  pacman wl-clipboard : $(pacman -Q wl-clipboard 2>/dev/null || echo not-installed)"
+  fi
+  echo ""
+  echo "Effective kde.env:"
+  if [ -f "$SCRIPT_DIR/kde.env" ]; then
+    grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]+=' "$SCRIPT_DIR/kde.env" || echo "  (no active keys)"
+  else
+    echo "  (file not found)"
+  fi
+}
+
+APP_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --graphics=*)
+      export ATOMIC_KDE_GRAPHICS_MODE="${1#*=}"
+      shift
+      ;;
+    --graphics)
+      if [ $# -lt 2 ]; then
+        echo "atomic-chat-kde: --graphics requires a value (auto|gpu|safe|software|x11)" >&2
+        exit 2
+      fi
+      export ATOMIC_KDE_GRAPHICS_MODE="$2"
+      shift 2
+      ;;
+    --no-blur)
+      export ATOMIC_KDE_REDUCE_BLUR=1
+      shift
+      ;;
+    --no-tray)
+      export ATOMIC_KDE_TRAY=0
+      shift
+      ;;
+    --quit-on-close)
+      export ATOMIC_KDE_CLOSE_TO_TRAY=0
+      shift
+      ;;
+    --reject-colrv1)
+      export ATOMIC_KDE_REJECT_COLRV1_EMOJI=1
+      shift
+      ;;
+    --diagnose)
+      print_diagnostics
+      exit 0
+      ;;
+    --desktop-install)
+      exec "$SCRIPT_DIR/desktop-integration.sh" install
+      ;;
+    --desktop-uninstall)
+      exec "$SCRIPT_DIR/desktop-integration.sh" uninstall
+      ;;
+    --desktop-status)
+      exec "$SCRIPT_DIR/desktop-integration.sh" status
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      APP_ARGS+=("$@")
+      break
+      ;;
+    *)
+      APP_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [ ! -x "$BIN" ]; then
+  echo "atomic-chat-kde: binary not found or not executable: $BIN" >&2
+  exit 1
+fi
+
+export ATOMIC_CHAT_PORTABLE_ROOT="$SCRIPT_DIR"
+exec "$BIN" "${APP_ARGS[@]}"

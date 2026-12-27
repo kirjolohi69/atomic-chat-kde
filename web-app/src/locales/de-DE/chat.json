@@ -1,0 +1,146 @@
+{
+  "runSettings": {
+    "openInModels": "In Modellen öffnen",
+    "title": "Assistenteneinstellungen",
+    "open": "Assistenteneinstellungen öffnen",
+    "close": "Assistenteneinstellungen schließen",
+    "assistant": "Assistent",
+    "assistantScope": "Anweisungen und Sampling-Einstellungen werden für diesen Assistenten gespeichert.",
+    "modelScope": "Änderungen gelten für das ausgewählte lokale Modell."
+  },
+  "workspacePreview": {
+    "code": "Code"
+  },
+  "tabs": {
+    "label": "Offene Chats",
+    "moveEarlier": "Tab nach vorne verschieben",
+    "moveLater": "Tab nach hinten verschieben",
+    "closeSingle": "Tab schließen",
+    "close": "Tab „{{title}}“ schließen",
+    "closePane": "Bereich schließen",
+    "dropLeft": "Links öffnen",
+    "dropRight": "Rechts öffnen",
+    "historyUnavailable": "Dieser Chat konnte nicht geladen werden."
+  },
+  "composer": {
+    "add": "Hinzufügen",
+    "file": "Datei",
+    "webSearch": "Im Web suchen",
+    "disableWebSearch": "Websuche ausschalten",
+    "disableReasoning": "Schlussfolgern ausschalten",
+    "reasoningRequired": "Dieses Modell nutzt immer Schlussfolgern",
+    "searchNotConfigured": "Verbinde einen Suchanbieter in den Einstellungen",
+    "searchUnsupported": "Wähle ein Modell mit Werkzeugunterstützung"
+  },
+  "githubStar": {
+    "title": "Gefällt dir Atomic Chat?",
+    "description": "Mit deinem Stern hilfst du anderen, das Projekt zu entdecken.",
+    "action": "Stern auf GitHub geben"
+  },
+  "pi": {
+    "needsInput": "Antwort nötig",
+    "cloneTask": "Aufgabe klonen",
+    "cloneTitle": "Kopie — {{title}}",
+    "cloneWait": "Warte, bis der aktuelle Schritt abgeschlossen ist.",
+    "yourAnswer": "Eigene Antwort",
+    "skipQuestions": "Alle überspringen",
+    "questionSkipped": "Übersprungen",
+    "inputRequired": "Der Agent wartet auf deine Antwort",
+    "composerActions": "Chat-Aktionen",
+    "openPlan": "Plan in der Seitenleiste öffnen",
+    "returnPlan": "Plan wieder im Chat anzeigen",
+    "downloadPlan": "Markdown herunterladen",
+    "exportFailed": "Der Plan konnte nicht gespeichert werden.",
+    "planChanges": "Was soll am Plan geändert werden?",
+    "implementPrompt": "Diesen Plan umsetzen?",
+    "planMode": "Plan",
+    "exitPlanMode": "Planungsmodus beenden",
+    "executePlan": "Plan ausführen"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "Arbeitsverzeichnis",
+    "choose": "Ordner auswählen",
+    "projectFiles": "Projektdateien",
+    "openFiles": "Dateileiste öffnen",
+    "closeFiles": "Dateileiste schließen",
+    "expandFolder": "{{name}} aufklappen",
+    "collapseFolder": "{{name}} zuklappen",
+    "directoryUnavailable": "Ordner konnte nicht geladen werden. Liste aktualisieren und erneut versuchen."
+  },
+  "welcome": "Hi, wie geht es Dir?",
+  "moreMessageActions": "Weitere Nachrichtenaktionen",
+  "confirmMessageDeletion": "Diese Nachricht löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+  "agentHeadings": {
+    "delegate": "Gib dem <agent>Agenten</agent> eine Aufgabe",
+    "start": "Wo soll der <agent>Agent</agent> anfangen?",
+    "project": "<agent>Agent</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "Guten Morgen"
+    },
+    "afternoon": {
+      "welcome": "Guten Tag"
+    },
+    "evening": {
+      "welcome": "Guten Abend"
+    },
+    "night": {
+      "welcome": "Noch wach?"
+    }
+  },
+  "homeHeading": "Was können wir gemeinsam lösen?",
+  "description": "Wie kann ich Dir heute helfen?",
+  "temporaryChat": "Temporärer Chat",
+  "temporaryChatDescription": "Starte ein temporäres Gespräch, das nicht in deinem Chatverlauf gespeichert wird.",
+  "status": {
+    "empty": "Keine Chats gefunden"
+  },
+  "sendMessage": "Nachricht senden",
+  "replyGate": {
+    "sendHint": "Wählen, womit geantwortet wird",
+    "sendWith": "Mit {{model}} senden"
+  },
+  "newConversation": "Neue Konversation",
+  "clearHistory": "Verlauf löschen",
+  "activity": {
+    "actionErrors": "Fehlgeschlagene Aktionen: {{failed}} von {{total}}",
+    "completedActions": "{{count}} Aktionen abgeschlossen",
+    "completedActions_one": "{{count}} Aktion abgeschlossen",
+    "completedActions_other": "{{count}} Aktionen abgeschlossen"
+  },
+  "agentMode": {
+    "menuItem": "Agentenmodus",
+    "agent": "Agent",
+    "turnOff": "Agentenmodus deaktivieren",
+    "providerUnavailable": "Der Agentenmodus benötigt ein lokales Modell oder einen Cloud-Anbieter mit API-Schlüssel.",
+    "providerKeyMissing": "Fügen Sie in den Einstellungen einen API-Schlüssel für diesen Anbieter hinzu."
+  },
+  "agentErrors": {
+    "localModelRequired": "Laden Sie dieses Modell, bevor Sie einen Agentenlauf starten.",
+    "providerUnavailableDescription": "Wählen Sie ein lokales Modell oder einen Cloud-Anbieter mit API-Schlüssel.",
+    "providerKeyMissing": "Fügen Sie in den Einstellungen einen API-Schlüssel für diesen Anbieter hinzu und versuchen Sie es erneut.",
+    "localServerRequired": "Der Agentenmodus mit einem Cloud-Modell benötigt den lokalen API-Server. Starten Sie ihn in den Einstellungen."
+  },
+  "docCitation": {
+    "document": "Dokument",
+    "removedDocument": "Entferntes Dokument",
+    "passage": "Abschnitt {{passage}}",
+    "passageOf": "Abschnitt {{passage}} von {{total}}",
+    "removedFromProject": "Dieses Dokument wurde aus dem Projekt entfernt. Unten steht der Abschnitt, auf dem die Antwort beruht.",
+    "removedFromChat": "Dieses Dokument wurde aus dem Chat entfernt. Unten steht der Abschnitt, auf dem die Antwort beruht.",
+    "open": "Dokument öffnen",
+    "showInFolder": "Im Ordner anzeigen",
+    "openFailed": "{{name}} konnte nicht geöffnet werden",
+    "openFailedDescription": "Die Datei wurde möglicherweise verschoben oder gelöscht.",
+    "chipLabel": "Quelle: {{name}}, Abschnitt {{passage}}"
+  },
+  "turnRecovery": {
+    "retry": "Erneut versuchen",
+    "details": "Details",
+    "genericTitle": "Fehler beim Erstellen der Antwort",
+    "genericMessage": "Das Modell hat einen Fehler gemeldet, bevor die Antwort fertig war. Versuche es erneut, um deine Nachricht noch einmal zu senden; die Fehlermeldung findest du unter Details.",
+    "settingsRestartTitle": "Das Modell wurde nach einer Einstellungsänderung neu gestartet",
+    "settingsRestartMessage": "Deine Einstellungsänderung hat {{model}} neu gestartet, während das Modell geantwortet hat. Versuche es erneut, um deine Nachricht noch einmal zu senden."
+  }
+}

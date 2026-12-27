@@ -1,0 +1,55 @@
+{
+  "comparator": "json-exact",
+  "expected": {
+    "responses": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [
+        {
+          "arguments": "{}",
+          "call_id": "call_1",
+          "name": "search",
+          "type": "function_call"
+        }
+      ],
+      "instructions": "Answer the user directly in Atomic Chat. Keep replies focused and flag uncertainty. You can call the tools listed for this turn and no others. If none are available, reply in text.",
+      "parallel_tool_calls": true,
+      "prompt_cache_key": "session-fixture",
+      "store": false,
+      "stream": true,
+      "text": {
+        "verbosity": "low"
+      },
+      "tool_choice": "auto"
+    }
+  },
+  "input": {
+    "body": {
+      "messages": [
+        {
+          "content": null,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{}",
+                "name": "search"
+              },
+              "id": "call_1",
+              "type": "function"
+            }
+          ]
+        }
+      ]
+    },
+    "kind": "request",
+    "prompt_cache_key": "session-fixture"
+  },
+  "name": "request_assistant_tool_calls_only_null_content",
+  "placeholders": [],
+  "source": {
+    "commit": "a6a369e8e6de138ceae221ad517ae04b7ee43132",
+    "file": "src-tauri/src/core/server/chat_to_responses_shim.rs"
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "runSettings": {
+    "openInModels": "Abrir em Modelos",
+    "title": "Configurações do assistente",
+    "open": "Abrir configurações do assistente",
+    "close": "Fechar configurações do assistente",
+    "assistant": "Assistente",
+    "assistantScope": "As instruções e as configurações de amostragem são salvas para este assistente.",
+    "modelScope": "As alterações se aplicam ao modelo local selecionado."
+  },
+  "workspacePreview": {
+    "code": "Código"
+  },
+  "tabs": {
+    "label": "Conversas abertas",
+    "moveEarlier": "Mover guia para o início",
+    "moveLater": "Mover guia para o fim",
+    "closeSingle": "Fechar guia",
+    "close": "Fechar a guia “{{title}}”",
+    "closePane": "Fechar painel",
+    "dropLeft": "Abrir à esquerda",
+    "dropRight": "Abrir à direita",
+    "historyUnavailable": "Não foi possível carregar esta conversa."
+  },
+  "composer": {
+    "add": "Adicionar",
+    "file": "Arquivo",
+    "webSearch": "Pesquisar na web",
+    "disableWebSearch": "Desativar pesquisa na web",
+    "disableReasoning": "Desativar raciocínio",
+    "reasoningRequired": "Este modelo sempre usa raciocínio",
+    "searchNotConfigured": "Conecte um provedor de pesquisa nas configurações",
+    "searchUnsupported": "Selecione um modelo compatível com ferramentas"
+  },
+  "githubStar": {
+    "title": "Gostou do Atomic Chat?",
+    "description": "Sua estrela ajuda outras pessoas a descobrir o projeto.",
+    "action": "Dar uma estrela no GitHub"
+  },
+  "pi": {
+    "needsInput": "Aguarda resposta",
+    "cloneTask": "Clonar tarefa",
+    "cloneTitle": "Cópia — {{title}}",
+    "cloneWait": "Aguarde a conclusão do turno.",
+    "yourAnswer": "Sua resposta",
+    "skipQuestions": "Pular todas",
+    "questionSkipped": "Ignorada",
+    "inputRequired": "O agente aguarda sua resposta",
+    "composerActions": "Ações do chat",
+    "openPlan": "Abrir o plano no painel lateral",
+    "returnPlan": "Mostrar o plano novamente na conversa",
+    "downloadPlan": "Baixar Markdown",
+    "exportFailed": "Não foi possível salvar o plano.",
+    "planChanges": "O que você quer mudar no plano?",
+    "implementPrompt": "Executar este plano?",
+    "planMode": "Plano",
+    "exitPlanMode": "Sair do planejamento",
+    "executePlan": "Executar plano"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "Pasta de trabalho",
+    "choose": "Escolher uma pasta",
+    "projectFiles": "Arquivos do projeto",
+    "openFiles": "Abrir painel de arquivos",
+    "closeFiles": "Fechar painel de arquivos",
+    "expandFolder": "Expandir {{name}}",
+    "collapseFolder": "Recolher {{name}}",
+    "directoryUnavailable": "Não foi possível carregar a pasta. Atualize a lista e tente novamente."
+  },
+  "welcome": "Olá, como você está?",
+  "moreMessageActions": "Mais ações da mensagem",
+  "confirmMessageDeletion": "Excluir esta mensagem? Esta ação não pode ser desfeita.",
+  "agentHeadings": {
+    "delegate": "Dê uma tarefa ao <agent>agente</agent>",
+    "start": "Por onde o <agent>agente</agent> deve começar?",
+    "project": "<agent>Agente</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "Bom dia"
+    },
+    "afternoon": {
+      "welcome": "Boa tarde"
+    },
+    "evening": {
+      "welcome": "Boa noite"
+    },
+    "night": {
+      "welcome": "Ainda por aqui?"
+    }
+  },
+  "homeHeading": "O que podemos resolver juntos?",
+  "description": "Como posso ajudá-lo hoje?",
+  "temporaryChat": "Chat Temporário",
+  "temporaryChatDescription": "Inicie uma conversa temporária que não será salva no seu histórico de chat.",
+  "status": {
+    "empty": "Nenhum Chat Encontrado"
+  },
+  "sendMessage": "Enviar Mensagem",
+  "replyGate": {
+    "sendHint": "Escolha com o que responder",
+    "sendWith": "Enviar com {{model}}"
+  },
+  "newConversation": "Nova Conversa",
+  "clearHistory": "Limpar Histórico",
+  "activity": {
+    "actionErrors": "Ações com erro: {{failed}} de {{total}}",
+    "completedActions": "{{count}} ações concluídas",
+    "completedActions_one": "{{count}} ação concluída",
+    "completedActions_many": "{{count}} ações concluídas",
+    "completedActions_other": "{{count}} ações concluídas"
+  },
+  "agentMode": {
+    "menuItem": "Modo agente",
+    "agent": "Agente",
+    "turnOff": "Desativar o modo agente",
+    "providerUnavailable": "O modo agente precisa de um modelo local ou de um provedor na nuvem com chave de API.",
+    "providerKeyMissing": "Adicione uma chave de API para este provedor em Configurações para usar o modo agente."
+  },
+  "agentErrors": {
+    "localModelRequired": "Carregue este modelo antes de iniciar uma execução do agente.",
+    "providerUnavailableDescription": "Escolha um modelo local ou um provedor na nuvem com chave de API.",
+    "providerKeyMissing": "Adicione uma chave de API para este provedor em Configurações e tente novamente.",
+    "localServerRequired": "O modo agente com um modelo na nuvem precisa do Servidor de API local. Inicie-o em Configurações."
+  },
+  "docCitation": {
+    "document": "Documento",
+    "removedDocument": "Documento removido",
+    "passage": "Trecho {{passage}}",
+    "passageOf": "Trecho {{passage}} de {{total}}",
+    "removedFromProject": "Este documento foi removido do projeto. Abaixo está o trecho em que a resposta se baseou.",
+    "removedFromChat": "Este documento foi removido do chat. Abaixo está o trecho em que a resposta se baseou.",
+    "open": "Abrir documento",
+    "showInFolder": "Mostrar na pasta",
+    "openFailed": "Não foi possível abrir {{name}}",
+    "openFailedDescription": "O arquivo pode ter sido movido ou excluído.",
+    "chipLabel": "Fonte: {{name}}, trecho {{passage}}"
+  },
+  "turnRecovery": {
+    "retry": "Tentar novamente",
+    "details": "Detalhes",
+    "genericTitle": "Erro ao gerar a resposta",
+    "genericMessage": "O modelo relatou um erro antes de terminar a resposta. Tente novamente para reenviar sua mensagem; a mensagem de erro está em Detalhes.",
+    "settingsRestartTitle": "O modelo foi reiniciado após uma alteração nas configurações",
+    "settingsRestartMessage": "A alteração nas suas configurações reiniciou {{model}} enquanto ele respondia. Tente novamente para reenviar sua mensagem."
+  }
+}

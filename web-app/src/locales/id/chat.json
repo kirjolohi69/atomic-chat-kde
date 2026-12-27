@@ -1,0 +1,144 @@
+{
+  "runSettings": {
+    "openInModels": "Buka di Model",
+    "title": "Pengaturan asisten",
+    "open": "Buka pengaturan asisten",
+    "close": "Tutup pengaturan asisten",
+    "assistant": "Asisten",
+    "assistantScope": "Instruksi dan pengaturan sampling disimpan untuk asisten ini.",
+    "modelScope": "Perubahan berlaku untuk model lokal yang dipilih."
+  },
+  "workspacePreview": {
+    "code": "Kode"
+  },
+  "tabs": {
+    "label": "Obrolan terbuka",
+    "moveEarlier": "Geser tab ke awal",
+    "moveLater": "Geser tab ke akhir",
+    "closeSingle": "Tutup tab",
+    "close": "Tutup tab “{{title}}”",
+    "closePane": "Tutup panel",
+    "dropLeft": "Buka di kiri",
+    "dropRight": "Buka di kanan",
+    "historyUnavailable": "Percakapan ini tidak dapat dimuat."
+  },
+  "composer": {
+    "add": "Tambahkan",
+    "file": "File",
+    "webSearch": "Cari di web",
+    "disableWebSearch": "Nonaktifkan pencarian web",
+    "disableReasoning": "Nonaktifkan penalaran",
+    "reasoningRequired": "Model ini selalu menggunakan penalaran",
+    "searchNotConfigured": "Hubungkan penyedia pencarian di Pengaturan",
+    "searchUnsupported": "Pilih model yang mendukung alat"
+  },
+  "githubStar": {
+    "title": "Suka Atomic Chat?",
+    "description": "Bintang Anda membantu orang lain menemukan proyek ini.",
+    "action": "Beri bintang di GitHub"
+  },
+  "pi": {
+    "needsInput": "Perlu masukan",
+    "cloneTask": "Kloning tugas",
+    "cloneTitle": "Salinan — {{title}}",
+    "cloneWait": "Tunggu hingga giliran selesai.",
+    "yourAnswer": "Jawaban Anda",
+    "skipQuestions": "Lewati semua",
+    "questionSkipped": "Dilewati",
+    "inputRequired": "Agen menunggu jawaban Anda",
+    "composerActions": "Tindakan percakapan",
+    "openPlan": "Buka rencana di panel samping",
+    "returnPlan": "Kembalikan rencana ke obrolan",
+    "downloadPlan": "Unduh Markdown",
+    "exportFailed": "Rencana gagal disimpan.",
+    "planChanges": "Apa yang ingin Anda ubah dari rencana ini?",
+    "implementPrompt": "Jalankan rencana ini?",
+    "planMode": "Rencana",
+    "exitPlanMode": "Keluar dari mode perencanaan",
+    "executePlan": "Jalankan rencana"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "Direktori kerja",
+    "choose": "Pilih folder",
+    "projectFiles": "File proyek",
+    "openFiles": "Buka panel file",
+    "closeFiles": "Tutup panel file",
+    "expandFolder": "Perluas {{name}}",
+    "collapseFolder": "Ciutkan {{name}}",
+    "directoryUnavailable": "Folder tidak dapat dimuat. Segarkan daftar dan coba lagi."
+  },
+  "welcome": "Hai, apa kabar?",
+  "moreMessageActions": "Tindakan pesan lainnya",
+  "confirmMessageDeletion": "Hapus pesan ini? Tindakan ini tidak dapat dibatalkan.",
+  "agentHeadings": {
+    "delegate": "Beri <agent>agen</agent> tugas",
+    "start": "Dari mana <agent>agen</agent> harus mulai?",
+    "project": "<agent>Agen</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "Selamat pagi"
+    },
+    "afternoon": {
+      "welcome": "Selamat siang"
+    },
+    "evening": {
+      "welcome": "Selamat malam"
+    },
+    "night": {
+      "welcome": "Masih terjaga?"
+    }
+  },
+  "homeHeading": "Apa yang bisa kita selesaikan bersama?",
+  "description": "Ada yang bisa saya bantu hari ini?",
+  "temporaryChat": "Obrolan Sementara",
+  "temporaryChatDescription": "Mulai percakapan sementara yang tidak akan disimpan ke riwayat obrolan Anda.",
+  "status": {
+    "empty": "Tidak Ada Obrolan Ditemukan"
+  },
+  "sendMessage": "Kirim Pesan",
+  "replyGate": {
+    "sendHint": "Pilih model untuk membalas",
+    "sendWith": "Kirim dengan {{model}}"
+  },
+  "newConversation": "Percakapan Baru",
+  "clearHistory": "Hapus Riwayat",
+  "activity": {
+    "actionErrors": "Tindakan yang gagal: {{failed}} dari {{total}}",
+    "completedActions": "{{count}} tindakan selesai"
+  },
+  "agentMode": {
+    "menuItem": "Mode agen",
+    "agent": "Agen",
+    "turnOff": "Matikan mode agen",
+    "providerUnavailable": "Mode agen memerlukan model lokal atau penyedia cloud dengan kunci API.",
+    "providerKeyMissing": "Tambahkan kunci API untuk penyedia ini di Pengaturan untuk memakai mode agen."
+  },
+  "agentErrors": {
+    "localModelRequired": "Muat model ini sebelum menjalankan agen.",
+    "providerUnavailableDescription": "Pilih model lokal, atau penyedia cloud dengan kunci API.",
+    "providerKeyMissing": "Tambahkan kunci API untuk penyedia ini di Pengaturan lalu coba lagi.",
+    "localServerRequired": "Mode agen dengan model cloud memerlukan Local API Server. Jalankan dari Pengaturan."
+  },
+  "docCitation": {
+    "document": "Dokumen",
+    "removedDocument": "Dokumen yang dihapus",
+    "passage": "Bagian {{passage}}",
+    "passageOf": "Bagian {{passage}} dari {{total}}",
+    "removedFromProject": "Dokumen ini telah dihapus dari proyek. Di bawah ini adalah bagian yang menjadi dasar jawaban.",
+    "removedFromChat": "Dokumen ini telah dihapus dari obrolan. Di bawah ini adalah bagian yang menjadi dasar jawaban.",
+    "open": "Buka dokumen",
+    "showInFolder": "Tampilkan di folder",
+    "openFailed": "Tidak dapat membuka {{name}}",
+    "openFailedDescription": "File mungkin telah dipindahkan atau dihapus.",
+    "chipLabel": "Sumber: {{name}}, bagian {{passage}}"
+  },
+  "turnRecovery": {
+    "retry": "Coba lagi",
+    "details": "Detail",
+    "genericTitle": "Gagal membuat respons",
+    "genericMessage": "Model melaporkan kesalahan sebelum jawaban selesai. Coba lagi untuk mengirim ulang pesan Anda; pesan kesalahannya ada di Detail.",
+    "settingsRestartTitle": "Model dimulai ulang setelah pengaturan diubah",
+    "settingsRestartMessage": "Perubahan pengaturan Anda memulai ulang {{model}} saat sedang menjawab. Coba lagi untuk mengirim ulang pesan Anda."
+  }
+}

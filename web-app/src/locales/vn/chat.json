@@ -1,0 +1,144 @@
+{
+  "runSettings": {
+    "openInModels": "Mở trong Mô hình",
+    "title": "Cài đặt trợ lý",
+    "open": "Mở cài đặt trợ lý",
+    "close": "Đóng cài đặt trợ lý",
+    "assistant": "Trợ lý",
+    "assistantScope": "Hướng dẫn và cài đặt lấy mẫu được lưu cho trợ lý này.",
+    "modelScope": "Các thay đổi áp dụng cho mô hình cục bộ đã chọn."
+  },
+  "workspacePreview": {
+    "code": "Mã"
+  },
+  "tabs": {
+    "label": "Cuộc trò chuyện đang mở",
+    "moveEarlier": "Di chuyển thẻ về trước",
+    "moveLater": "Di chuyển thẻ về sau",
+    "closeSingle": "Đóng thẻ",
+    "close": "Đóng thẻ “{{title}}”",
+    "closePane": "Đóng ngăn",
+    "dropLeft": "Mở bên trái",
+    "dropRight": "Mở bên phải",
+    "historyUnavailable": "Không thể tải cuộc trò chuyện này."
+  },
+  "composer": {
+    "add": "Thêm",
+    "file": "Tệp",
+    "webSearch": "Tìm kiếm trên web",
+    "disableWebSearch": "Tắt tìm kiếm trên web",
+    "disableReasoning": "Tắt suy luận",
+    "reasoningRequired": "Mô hình này luôn dùng suy luận",
+    "searchNotConfigured": "Kết nối nhà cung cấp tìm kiếm trong Cài đặt",
+    "searchUnsupported": "Chọn mô hình hỗ trợ công cụ"
+  },
+  "githubStar": {
+    "title": "Bạn thích Atomic Chat chứ?",
+    "description": "Một ngôi sao giúp nhiều người biết đến dự án hơn.",
+    "action": "Tặng sao trên GitHub"
+  },
+  "pi": {
+    "needsInput": "Chờ trả lời",
+    "cloneTask": "Nhân bản tác vụ",
+    "cloneTitle": "Bản sao — {{title}}",
+    "cloneWait": "Hãy chờ lượt hiện tại kết thúc.",
+    "yourAnswer": "Câu trả lời của bạn",
+    "skipQuestions": "Bỏ qua tất cả",
+    "questionSkipped": "Đã bỏ qua",
+    "inputRequired": "Tác nhân đang chờ câu trả lời của bạn",
+    "composerActions": "Thao tác trò chuyện",
+    "openPlan": "Mở kế hoạch trong bảng bên",
+    "returnPlan": "Đưa kế hoạch về cuộc trò chuyện",
+    "downloadPlan": "Tải xuống Markdown",
+    "exportFailed": "Không thể lưu kế hoạch.",
+    "planChanges": "Bạn muốn thay đổi gì trong kế hoạch?",
+    "implementPrompt": "Thực hiện kế hoạch này?",
+    "planMode": "Kế hoạch",
+    "exitPlanMode": "Thoát chế độ lập kế hoạch",
+    "executePlan": "Thực hiện kế hoạch"
+  },
+  "agentWorkspace": {
+    "workingDirectory": "Thư mục làm việc",
+    "choose": "Chọn thư mục",
+    "projectFiles": "Tệp dự án",
+    "openFiles": "Mở bảng tệp",
+    "closeFiles": "Đóng bảng tệp",
+    "expandFolder": "Mở rộng {{name}}",
+    "collapseFolder": "Thu gọn {{name}}",
+    "directoryUnavailable": "Không tải được thư mục. Hãy làm mới danh sách và thử lại."
+  },
+  "welcome": "Chào bạn, bạn khỏe không?",
+  "moreMessageActions": "Thao tác khác với tin nhắn",
+  "confirmMessageDeletion": "Xóa tin nhắn này? Bạn không thể hoàn tác thao tác này.",
+  "agentHeadings": {
+    "delegate": "Giao việc cho <agent>Agent</agent>",
+    "start": "<agent>Agent</agent> nên bắt đầu từ đâu?",
+    "project": "<agent>Agent</agent> · {{name}}"
+  },
+  "homeHeadings": {
+    "morning": {
+      "welcome": "Chào buổi sáng"
+    },
+    "afternoon": {
+      "welcome": "Chào buổi chiều"
+    },
+    "evening": {
+      "welcome": "Chào buổi tối"
+    },
+    "night": {
+      "welcome": "Bạn vẫn thức à?"
+    }
+  },
+  "homeHeading": "Chúng ta cùng giải quyết vấn đề gì nào?",
+  "description": "Hôm nay tôi có thể giúp gì cho bạn?",
+  "temporaryChat": "Trò chuyện tạm thời",
+  "temporaryChatDescription": "Bắt đầu một cuộc trò chuyện tạm thời sẽ không được lưu vào lịch sử trò chuyện của bạn.",
+  "status": {
+    "empty": "Không tìm thấy cuộc trò chuyện nào"
+  },
+  "sendMessage": "Gửi tin nhắn",
+  "replyGate": {
+    "sendHint": "Chọn mô hình để trả lời",
+    "sendWith": "Gửi bằng {{model}}"
+  },
+  "newConversation": "Cuộc trò chuyện mới",
+  "clearHistory": "Xóa lịch sử",
+  "activity": {
+    "actionErrors": "Thao tác gặp lỗi: {{failed}} trên {{total}}",
+    "completedActions": "Đã hoàn thành {{count}} thao tác"
+  },
+  "agentMode": {
+    "menuItem": "Chế độ agent",
+    "agent": "Agent",
+    "turnOff": "Tắt chế độ agent",
+    "providerUnavailable": "Chế độ agent cần một mô hình cục bộ hoặc nhà cung cấp đám mây có khóa API.",
+    "providerKeyMissing": "Thêm khóa API cho nhà cung cấp này trong Cài đặt để dùng chế độ agent."
+  },
+  "agentErrors": {
+    "localModelRequired": "Hãy tải mô hình này trước khi chạy agent.",
+    "providerUnavailableDescription": "Chọn mô hình cục bộ, hoặc nhà cung cấp đám mây có khóa API.",
+    "providerKeyMissing": "Thêm khóa API cho nhà cung cấp này trong Cài đặt rồi thử lại.",
+    "localServerRequired": "Chế độ agent với mô hình đám mây cần Local API Server. Hãy khởi động trong Cài đặt."
+  },
+  "docCitation": {
+    "document": "Tài liệu",
+    "removedDocument": "Tài liệu đã bị xóa",
+    "passage": "Đoạn {{passage}}",
+    "passageOf": "Đoạn {{passage}}/{{total}}",
+    "removedFromProject": "Tài liệu này đã bị xóa khỏi dự án. Bên dưới là đoạn mà câu trả lời dựa vào.",
+    "removedFromChat": "Tài liệu này đã bị xóa khỏi cuộc trò chuyện. Bên dưới là đoạn mà câu trả lời dựa vào.",
+    "open": "Mở tài liệu",
+    "showInFolder": "Hiển thị trong thư mục",
+    "openFailed": "Không thể mở {{name}}",
+    "openFailedDescription": "Tệp có thể đã bị di chuyển hoặc xóa.",
+    "chipLabel": "Nguồn: {{name}}, đoạn {{passage}}"
+  },
+  "turnRecovery": {
+    "retry": "Thử lại",
+    "details": "Chi tiết",
+    "genericTitle": "Lỗi khi tạo phản hồi",
+    "genericMessage": "Mô hình đã báo lỗi trước khi trả lời xong. Hãy thử lại để gửi lại tin nhắn của bạn; nội dung lỗi nằm trong phần Chi tiết.",
+    "settingsRestartTitle": "Mô hình đã khởi động lại sau khi thay đổi cài đặt",
+    "settingsRestartMessage": "Thay đổi cài đặt của bạn đã khởi động lại {{model}} khi đang trả lời. Hãy thử lại để gửi lại tin nhắn của bạn."
+  }
+}

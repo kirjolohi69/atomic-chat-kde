@@ -1,0 +1,459 @@
+/*
+ * The Models Hub's toolbar and local models table (approved interface
+ * prototype). The table answers to its own width, not the window's: the
+ * sidebar can be open or resized, so its columns give way through container
+ * queries. Rows are grids rather than table layout, so a hidden cell or an
+ * expanded row spanning every column never reserves a phantom column.
+ */
+
+/* The shared app controls keep their normal sizes outside Models Hub. */
+.hub-toolbar-header,
+.hub-addon-results,
+.local-models-responsive {
+  --control-height: 2rem;
+  --control-height-compact: 1.75rem;
+  --control-height-large: 2.25rem;
+  --hub-canvas: var(--workspace-surface, var(--background));
+  --hub-panel: color-mix(in srgb, var(--foreground) 4%, var(--hub-canvas));
+  --hub-field: color-mix(in srgb, var(--foreground) 6%, var(--hub-canvas));
+  --hub-hover: color-mix(in srgb, var(--foreground) 8%, var(--hub-canvas));
+}
+.hub-addon-list,
+.local-model-table-frame {
+  border-radius: 14px;
+  background: var(--hub-panel);
+}
+:is(.hub-search-toolbar, .hub-addon-results, .local-model-table-frame)
+  :is([data-variant='outline'], [data-variant='secondary']) {
+  border: 0;
+  box-shadow: none;
+  background: var(--hub-field);
+  color: var(--foreground);
+}
+:is(.hub-search-toolbar, .hub-addon-results, .local-model-table-frame)
+  :is([data-variant='outline'], [data-variant='secondary']):is(
+    :hover,
+    [data-state='open']
+  ) {
+  background: var(--hub-hover);
+}
+.hub-search-field {
+  background: var(--hub-field);
+  border-radius: 999px;
+  height: var(--control-height);
+}
+.hub-search-field input {
+  height: 100%;
+  font-size: 0.875rem;
+}
+.hub-search-field:is(:hover, :focus-within) {
+  background: var(--hub-hover);
+}
+.hub-search-field:focus-within,
+.hub-model-type button:focus-visible,
+.hub-addon-repo-link:focus-visible,
+:is(.hub-search-toolbar, .hub-addon-results, .local-model-table-frame)
+  :is([data-variant='outline'], [data-variant='secondary']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.hub-model-type button {
+  border: 0;
+  background: var(--hub-field);
+  box-shadow: none;
+}
+.hub-model-type button:is(:hover, [data-state='open']) {
+  background: var(--hub-hover);
+}
+
+/*
+ * Search is the row's main control and takes the spare width; the others keep
+ * their own. The toolbar steps down by its own width, not the window's (the
+ * sidebar can be open or resized):
+ *   - wide: every action names itself;
+ *   - below 63em, in the toolbar's font so a larger font size steps sooner:
+ *     Filters, Sort and Import show their icons only. Their accessible names
+ *     and tooltips still say what they are; Filters keeps its count;
+ *   - below 40rem: type and search fill the first row, the actions the next.
+ * While search shares a row with the actions it keeps 16rem. Wrapping stays
+ * on as the last resort: a control drops to a new row before anything
+ * overflows. See
+ * docs/decisions/2026-10-22-step-the-hub-toolbar-down-by-its-own-width.md.
+ */
+.hub-search-toolbar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding-block: 8px;
+}
+.hub-search-toolbar .hub-search-field {
+  flex: 1 1 16rem;
+  min-width: 16rem;
+}
+.hub-model-type {
+  flex: 0 0 148px;
+  min-width: 0;
+}
+/* The page header holding the toolbar: as tall as one row of controls, taller
+   when a narrow window wraps them. */
+.hub-toolbar-header {
+  height: auto;
+  min-height: var(--page-header-height);
+  container: hub-toolbar / inline-size;
+}
+@container hub-toolbar (max-width: 63em) {
+  .hub-search-toolbar .hub-toolbar-label {
+    display: none;
+  }
+}
+@container hub-toolbar (max-width: 40rem) {
+  .hub-model-type {
+    flex-basis: 116px;
+  }
+  .hub-search-toolbar .hub-search-field {
+    flex-basis: calc(100% - 116px - 8px);
+    min-width: 0;
+  }
+  .hub-search-toolbar:not(:has(> .hub-model-type)) .hub-search-field {
+    flex-basis: 100%;
+  }
+  /* The actions' row sits at the end, where the actions were. */
+  .hub-search-toolbar .hub-search-field + * {
+    margin-left: auto;
+  }
+}
+
+.local-models-responsive {
+  container: local-models / inline-size;
+  /* The table's own size: its column minimums and the steps below are in em of it. */
+  font-size: var(--text-xs);
+}
+.local-model-table-frame {
+  width: 100%;
+  min-width: 0;
+}
+.local-model-table {
+  display: block;
+  width: 100%;
+}
+.local-model-table :is(thead, tbody) {
+  display: block;
+  width: 100%;
+}
+.local-model-table thead {
+  border-radius: 14px 14px 0 0;
+  background: var(--hub-field);
+}
+.local-model-table .model-row-logo {
+  border: 0;
+  background: var(--hub-field);
+}
+.local-model-table thead tr,
+.local-model-table .local-model-summary {
+  display: grid;
+  /* Each data column keeps room for its heading on one line (in em, so it grows
+     with the font size); past that they share the width with the name. */
+  grid-template-columns:
+    minmax(0, 2.5fr) minmax(8.5em, 1fr) minmax(7em, 1fr) minmax(9em, 1fr)
+    minmax(10em, 1fr) minmax(7.5em, 1fr) minmax(7.5em, 1fr);
+  width: 100%;
+  align-items: center;
+}
+.local-model-table :is(th, td) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* A header wraps between its words; only a word wider than its column breaks. */
+.local-model-table th {
+  overflow-wrap: break-word;
+}
+.local-model-table th button {
+  white-space: normal;
+  min-width: 0;
+}
+.local-model-table th svg,
+.local-model-toggle > svg {
+  flex-shrink: 0;
+}
+.local-model-table tbody > tr:not(.local-model-summary),
+.local-model-table :is(td, th)[colspan] {
+  display: block;
+  width: 100%;
+}
+.local-model-table .model-inline-meta,
+.local-model-table .model-inline-engines {
+  display: none;
+}
+.local-model-table :is(td, th)[colspan] > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.local-model-summary > td:first-child {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.local-model-summary:last-child,
+.local-model-expanded:last-child > td {
+  border-radius: 0 0 14px 14px;
+}
+.local-model-summary .model-row-name {
+  font-weight: 600;
+}
+.local-model-summary .model-row-fit {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}
+/* Separate data rows by tone while keeping the catalog's source cue. */
+.local-model-summary:is([data-striped], [data-source='huggingface']) {
+  background: var(--hub-field);
+}
+.local-model-summary:is(:hover, :focus-within) {
+  background: var(--hub-hover);
+}
+.model-like {
+  flex-shrink: 0;
+}
+
+/*
+ * Columns: 1 model, 2 parameters, 3 format, 4 capabilities, 5 download size,
+ * 6 this device, 7 engines. As the column narrows they go least useful first;
+ * the parameters and engines move under the name rather than disappear, and
+ * the download size and this device always stay. The steps are in em, so a
+ * larger font size gives way sooner.
+ */
+@container local-models (max-width: 91.5em) {
+  .local-model-table thead tr,
+  .local-model-table .local-model-summary {
+    grid-template-columns:
+      minmax(0, 2.5fr) minmax(8.5em, 1fr) minmax(7em, 1fr)
+      minmax(10em, 1fr) minmax(7.5em, 1fr) minmax(7.5em, 1fr);
+  }
+  .local-model-table th:nth-child(4),
+  .local-model-summary td:nth-child(4) {
+    display: none;
+  }
+}
+@container local-models (max-width: 75em) {
+  .local-model-table thead tr,
+  .local-model-table .local-model-summary {
+    grid-template-columns:
+      minmax(0, 2.4fr) minmax(8.5em, 1fr) minmax(10em, 1fr)
+      minmax(7.5em, 1fr) minmax(7.5em, 1fr);
+  }
+  .local-model-table th:nth-child(3),
+  .local-model-summary td:nth-child(3) {
+    display: none;
+  }
+}
+@container local-models (max-width: 58.5em) {
+  .local-model-table thead tr,
+  .local-model-table .local-model-summary {
+    grid-template-columns:
+      minmax(0, 2.3fr) minmax(8.5em, 1fr) minmax(10em, 1fr)
+      minmax(7.5em, 1fr);
+  }
+  .local-model-table th:nth-child(7),
+  .local-model-summary td:nth-child(7) {
+    display: none;
+  }
+  .local-model-table .model-inline-engines {
+    display: block;
+  }
+}
+@container local-models (max-width: 43.5em) {
+  .local-model-table thead tr,
+  .local-model-table .local-model-summary {
+    grid-template-columns: minmax(0, 2fr) minmax(10em, 1fr) minmax(7.5em, 1fr);
+  }
+  .local-model-table th:nth-child(2),
+  .local-model-summary td:nth-child(2) {
+    display: none;
+  }
+  .local-model-table .model-inline-meta {
+    display: block;
+  }
+  .local-model-table :is(th, td) {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .local-model-table .model-row-logo {
+    display: none;
+  }
+  .local-model-toggle {
+    gap: 5px;
+  }
+}
+@container local-models (max-width: 28rem) {
+  .local-model-table thead tr,
+  .local-model-table .local-model-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(3.75rem, 5rem) minmax(
+        4.5rem,
+        5.5rem
+      );
+  }
+}
+
+.model-expanded-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container local-models (min-width: 700px) {
+  .model-expanded-facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Add-ons share the catalog's surface, row spacing and tonal striping. */
+.hub-addon-results {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px;
+  container: hub-addons / inline-size;
+}
+.hub-addon-results > * + * {
+  margin-block-start: 10px;
+}
+.hub-addon-list {
+  width: 100%;
+  overflow: hidden;
+}
+.hub-addon-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(4.5rem, 12%, 7.5rem) minmax(
+      11rem,
+      15rem
+    );
+  align-items: center;
+  min-height: 60px;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.hub-addon-row:nth-child(even) {
+  background: var(--hub-field);
+}
+.hub-addon-row:is(:hover, :focus-within) {
+  background: var(--hub-hover);
+}
+.hub-addon-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.hub-addon-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 12px;
+  background: var(--hub-field);
+  color: var(--muted-foreground);
+}
+.hub-addon-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.hub-addon-details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.hub-addon-filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-addon-size {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hub-addon-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.hub-addon-actions > button {
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.hub-addon-repo-link {
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+@container hub-addons (max-width: 35rem) {
+  .hub-addon-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .hub-addon-size {
+    grid-column: 1;
+    padding-inline-start: 38px;
+  }
+  .hub-addon-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-width: min(44cqi, 11rem);
+  }
+}
+@container hub-addons (max-width: 20rem) {
+  .hub-addon-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hub-addon-actions {
+    grid-column: 1;
+    grid-row: auto;
+    max-width: none;
+  }
+}
+/* Start with the task and device fit. The full sortable specification
+   remains available from the table toolbar and each expanded model. */
+.local-model-table[data-technical='false'] :is(thead tr, .local-model-summary) {
+  grid-template-columns: minmax(0, 1fr) clamp(min(10em, 27%), 18%, 13em) clamp(
+      6em,
+      18%,
+      13em
+    );
+}
+.local-model-table[data-technical='false'] thead th:nth-child(2),
+.local-model-table[data-technical='false'] thead th:nth-child(3),
+.local-model-table[data-technical='false'] thead th:nth-child(4),
+.local-model-table[data-technical='false'] thead th:nth-child(7),
+.local-model-table[data-technical='false'] .local-model-summary > td:nth-child(2),
+.local-model-table[data-technical='false'] .local-model-summary > td:nth-child(3),
+.local-model-table[data-technical='false'] .local-model-summary > td:nth-child(4),
+.local-model-table[data-technical='false'] .local-model-summary > td:nth-child(7),
+.local-model-table[data-technical='false']
+  :is(
+    .model-inline-meta,
+    .model-inline-engines,
+    .model-quant-details
+  ),
+.local-model-table[data-technical='true'] :is(.model-purpose, .model-options) {
+  display: none;
+}
+@container local-models (max-width: 39rem) {
+  .local-model-table .model-options {
+    display: none;
+  }
+}

@@ -1,0 +1,191 @@
+/* Server controls in the sidebar. */
+.desktop-server-control {
+  --server-accent: var(--foreground);
+  --server-soft: color-mix(in srgb, var(--foreground) 7%, transparent);
+  margin: 0 10px 12px;
+  padding: 12px;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  flex-shrink: 0;
+}
+.dsc-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.dsc-actions button {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 999px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dsc-actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.dsc-actions button.dsc-restarting {
+  opacity: 1;
+  cursor: progress;
+}
+.dsc-actions button:focus-visible,
+.dsc-detail:focus-visible,
+.dsc-model-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.dsc-power {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  border: 0;
+  overflow: hidden;
+}
+.dsc-start {
+  background: var(--foreground);
+  color: var(--background);
+}
+.dsc-stop {
+  color: var(--server-accent);
+  background: var(--server-soft);
+}
+.dsc-start:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--foreground) 86%, var(--background));
+}
+.dsc-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--foreground) 11%, transparent);
+}
+.dsc-power-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.dsc-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dsc-spinner {
+    animation: dsc-spin 700ms linear infinite;
+  }
+}
+.dsc-power.dsc-restarting {
+  background: var(--server-soft);
+  color: var(--server-accent);
+}
+.dsc-details {
+  display: grid;
+  gap: 4px;
+  margin-inline: -4px;
+}
+.dsc-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.dsc-model-link {
+  display: grid;
+  gap: 4px;
+  border-radius: 8px;
+}
+a.dsc-detail:is(:hover, :focus-visible),
+.dsc-model-link:is(:hover, :focus-visible) {
+  background: var(--server-soft);
+}
+.desktop-server-control a[aria-current='page'] {
+  background: color-mix(in oklab, var(--sidebar-foreground) 10%, transparent);
+  color: var(--foreground);
+}
+.dsc-detail > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.dsc-detail > span {
+  flex: 1;
+}
+.dsc-detail > strong {
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+/* Engine and model: the label over the value. A model's quant follows its
+ * name on the value's line; the name truncates at its end before the quant
+ * gives way. */
+.dsc-model-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.dsc-model-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsc-model-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dsc-model-value > small {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--server-soft);
+  color: var(--server-accent);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  line-height: 15px;
+}
+/* First-run setup's model, still on its way: a word, not an id. */
+.dsc-model-value > small.dsc-model-pending {
+  font-family: inherit;
+}
+.dsc-model-value > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dsc-detail .dsc-count {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--server-soft);
+  color: var(--server-accent);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes dsc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-server-control *,
+  .desktop-server-control *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

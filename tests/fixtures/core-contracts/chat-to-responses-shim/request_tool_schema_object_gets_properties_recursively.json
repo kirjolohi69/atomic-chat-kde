@@ -1,0 +1,184 @@
+{
+  "comparator": "json-exact",
+  "expected": {
+    "responses": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [],
+      "instructions": "Answer the user directly in Atomic Chat. Keep replies focused and flag uncertainty. You can call the tools listed for this turn and no others. If none are available, reply in text.",
+      "parallel_tool_calls": true,
+      "prompt_cache_key": "session-fixture",
+      "store": false,
+      "stream": true,
+      "text": {
+        "verbosity": "low"
+      },
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "f",
+          "parameters": {
+            "$defs": {
+              "D": {
+                "properties": {},
+                "type": "object"
+              }
+            },
+            "additionalProperties": {
+              "properties": {},
+              "type": "object"
+            },
+            "allOf": [
+              {
+                "properties": {},
+                "type": "object"
+              }
+            ],
+            "anyOf": [
+              {
+                "properties": {},
+                "type": "object"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "definitions": {
+              "E": {
+                "properties": {},
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "not": {
+              "properties": {},
+              "type": "object"
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            ],
+            "prefixItems": [
+              {
+                "properties": {},
+                "type": "object"
+              }
+            ],
+            "properties": {
+              "inner": {
+                "properties": {},
+                "type": "object"
+              },
+              "list": {
+                "items": {
+                  "properties": {},
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "inner"
+            ],
+            "type": "object"
+          },
+          "type": "function"
+        }
+      ]
+    }
+  },
+  "input": {
+    "body": {
+      "messages": [],
+      "tools": [
+        {
+          "function": {
+            "name": "f",
+            "parameters": {
+              "$defs": {
+                "D": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": {
+                "type": "object"
+              },
+              "allOf": [
+                {
+                  "type": "object"
+                }
+              ],
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "definitions": {
+                "E": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "not": {
+                "type": "object"
+              },
+              "oneOf": [
+                {
+                  "properties": {
+                    "x": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              ],
+              "prefixItems": [
+                {
+                  "type": "object"
+                }
+              ],
+              "properties": {
+                "inner": {
+                  "type": "object"
+                },
+                "list": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "inner"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "function"
+        }
+      ]
+    },
+    "kind": "request",
+    "prompt_cache_key": "session-fixture"
+  },
+  "name": "request_tool_schema_object_gets_properties_recursively",
+  "placeholders": [],
+  "source": {
+    "commit": "a6a369e8e6de138ceae221ad517ae04b7ee43132",
+    "file": "src-tauri/src/core/server/chat_to_responses_shim.rs"
+  }
+}

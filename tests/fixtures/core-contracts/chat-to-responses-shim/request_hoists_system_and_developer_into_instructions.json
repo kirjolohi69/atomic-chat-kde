@@ -1,0 +1,58 @@
+{
+  "comparator": "json-exact",
+  "expected": {
+    "responses": {
+      "include": [
+        "reasoning.encrypted_content"
+      ],
+      "input": [
+        {
+          "content": [
+            {
+              "text": "hello",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "instructions": "Answer the user directly in Atomic Chat. Keep replies focused and flag uncertainty. You can call the tools listed for this turn and no others. If none are available, reply in text.\n\nbe terse\n\nand precise",
+      "model": "gpt-5.4",
+      "parallel_tool_calls": true,
+      "prompt_cache_key": "session-fixture",
+      "store": false,
+      "stream": true,
+      "text": {
+        "verbosity": "low"
+      },
+      "tool_choice": "auto"
+    }
+  },
+  "input": {
+    "body": {
+      "messages": [
+        {
+          "content": "be terse",
+          "role": "system"
+        },
+        {
+          "content": "hello",
+          "role": "user"
+        },
+        {
+          "content": "and precise",
+          "role": "developer"
+        }
+      ],
+      "model": "gpt-5.4"
+    },
+    "kind": "request",
+    "prompt_cache_key": "session-fixture"
+  },
+  "name": "request_hoists_system_and_developer_into_instructions",
+  "placeholders": [],
+  "source": {
+    "commit": "a6a369e8e6de138ceae221ad517ae04b7ee43132",
+    "file": "src-tauri/src/core/server/chat_to_responses_shim.rs"
+  }
+}

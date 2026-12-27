@@ -1,0 +1,546 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'katex/dist/katex.min.css';
+@import '@/styles/font.css';
+@import '@/styles/chat-home.css';
+@import '@/styles/navigation.css';
+@import '@/styles/settings.css';
+@import '@/styles/account.css';
+@import '@/styles/management.css';
+@import '@/styles/providers.css';
+@import '@/styles/markdown.css';
+@import '@/styles/chat-thread.css';
+@import '@/styles/chat-reading.css';
+@import '@/styles/workspace-preview.css';
+@import '@/styles/chat-tabs.css';
+@source '../node_modules/streamdown/dist/**/*.js';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Native application selection: chrome is not document content. Keep this
+   outside utility layers so isolated select-text helpers cannot opt UI back in. */
+:where(body, body *) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:is([data-chat-selectable], [data-code-block-content], [data-streamdown='code-block-body']),
+:is([data-chat-selectable], [data-code-block-content], [data-streamdown='code-block-body']) * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* A code toolbar, message action or tooltip is still interface, even in chat. */
+[data-chat-selectable] :where(button, [role='button'], [role='menu'], [role='tooltip'], [data-streamdown='code-block-header']),
+[data-chat-selectable] :where(button, [role='button'], [role='menu'], [role='tooltip'], [data-streamdown='code-block-header']) * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:is(input, textarea, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']),
+:is([contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']) * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+
+/* A control drawn at its icon's own size, with no padding of its own, also
+ * takes clicks 15% of its size beyond each edge (at most 4px, so it never
+ * reaches over a neighbour). The control must be positioned. */
+@utility hit-area-15 {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: max(-15%, -0.25rem);
+  }
+}
+
+/* A control drawn below the size its target needs takes clicks on a box of
+ * at least 36 × 36 px (`hit-area-36`, icon actions) or 40 × 40 px
+ * (`hit-area-40`, a primary action such as Send), centred on it; a larger
+ * control keeps its own box. The visible control stays on the dense scale
+ * (28 px): two of them 8 px apart tile their 36 px targets edge to edge.
+ * The control must be positioned, and its container must leave the reach
+ * free — the layout check discounts it on the control, not on its parent. */
+@utility hit-area-36 {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 2.25rem) / 2));
+  }
+}
+
+@utility hit-area-40 {
+  &::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 2.5rem) / 2));
+  }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-app: var(--background);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --animate-hue-rotate: hue-rotate 4s infinite;
+  /* The text font leads each stack and `AtomicEmoji` follows it. WebKit (the
+     Tauri webview) takes the strut metrics of every line box from the first
+     family's face even when that face's `unicode-range` excludes U+0020, so an
+     emoji face in front drops every label by 1 px (its content area is 23 px at
+     14 px, Inter's is 17 px) and button text sits low. The emoji face still
+     wins the BMP symbols the text fonts carry — U+2764 in Inter, U+263A in
+     StudioFeixenSans — because the text faces carve the emoji range out with a
+     `unicode-range` of their own (styles/font.css); a ZWJ sequence built on one
+     of those therefore stays in a single font. */
+  --font-studio:
+    -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', 'AtomicEmoji',
+    sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', 'AtomicEmoji',
+    sans-serif;
+
+  /* Keep the saved size scale independent of the desktop UI hierarchy. */
+  --text-xs: calc(var(--font-size-base) * 0.75);
+  --text-sm: max(12px, calc(var(--font-size-base) * 0.8125));
+  --text-body: calc(var(--font-size-base) * 0.875);
+  --text-base: max(13px, var(--text-body));
+  --text-lg: var(--font-size-base);
+  --text-xl: calc(var(--font-size-base) * 1.125);
+  --text-2xl: calc(var(--font-size-base) * 1.3125);
+  --text-3xl: calc(var(--font-size-base) * 1.625);
+  --text-4xl: calc(var(--font-size-base) * 2);
+  --text-5xl: calc(var(--font-size-base) * 3); /* ~48px */
+  --text-6xl: calc(var(--font-size-base) * 3.75); /* ~60px */
+  --text-7xl: calc(var(--font-size-base) * 4.5); /* ~72px */
+  --text-8xl: calc(var(--font-size-base) * 6); /* ~96px */
+  --text-9xl: calc(var(--font-size-base) * 8); /* ~128px */
+
+}
+
+:root {
+  --font-size-base: 16px;
+  --app-primary: oklch(0.55 0 0);
+  --radius: 0.625rem;
+  --radius-popover: 20px;
+  --radius-surface: 16px;
+  --radius-control: 10px;
+  --radius-action: 999px;
+  --radius-row: var(--radius-control);
+  --radius-menu-row: 6px;
+  --background: oklch(1 0 0);
+  --agent-spectrum: linear-gradient(105deg, #78b7ff 0%, #aa95ff 28%, #ef8dd9 52%, #ff969f 76%, #ffbe7b 100%);
+  --effort-spectrum: linear-gradient(105deg, #007aff 0%, #7542ff 28%, #ef12cb 52%, #ff305c 76%, #ff6000 100%);
+  --chat-canvas: #f8f8f8;
+  --workspace-page-canvas: var(--chat-canvas);
+  --chat-input-tint: 4%;
+  --chat-input-hover-tint: 6%;
+  --chat-input-pressed-tint: 8%;
+  --workspace-page-card: #ebebeb;
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.52 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.58 0 0);
+  --chart-1: oklch(0.45 0 0);
+  --chart-2: oklch(0.55 0 0);
+  --chart-3: oklch(0.35 0 0);
+  --chart-4: oklch(0.65 0 0);
+  --chart-5: oklch(0.5 0 0);
+  --sidebar: oklch(0.96 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --app-primary: oklch(0.62 0 0);
+  --background: oklch(0.18 0 0);
+  --chat-canvas: #1c1c1e;
+  --workspace-page-canvas: var(--chat-canvas);
+  --chat-input-tint: 8%;
+  --chat-input-hover-tint: 10%;
+  --chat-input-pressed-tint: 12%;
+  --workspace-page-card: #2c2c2f;
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.34 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.32 0 0);
+  --muted-foreground: oklch(0.78 0 0);
+  --accent: oklch(0.32 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 14%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.72 0 0);
+  --chart-1: oklch(0.65 0 0);
+  --chart-2: oklch(0.55 0 0);
+  --chart-3: oklch(0.75 0 0);
+  --chart-4: oklch(0.45 0 0);
+  --chart-5: oklch(0.6 0 0);
+  --sidebar: oklch(0.22 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.269 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 14%);
+  --sidebar-ring: oklch(0.72 0 0);
+}
+
+:root, .dark {
+  --chat-input-fill: color-mix(in srgb, var(--foreground) var(--chat-input-tint), var(--chat-canvas));
+  --chat-input-hover-fill: color-mix(in srgb, var(--foreground) var(--chat-input-hover-tint), var(--chat-canvas));
+  --chat-input-pressed-fill: color-mix(in srgb, var(--foreground) var(--chat-input-pressed-tint), var(--chat-canvas));
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    caret-color: var(--foreground);
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased overflow-hidden;
+  }
+
+  ::-ms-reveal {
+    display: none;
+  }
+
+  /* WebKit (Safari/Tauri) input caret fix */
+  input,
+  textarea {
+    caret-color: var(--foreground) !important;
+    -webkit-text-fill-color: currentColor;
+  }
+
+  /* WebKit number input spin buttons */
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--foreground);
+    opacity: 0.5;
+    cursor: pointer;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button:hover,
+  input[type="number"]::-webkit-outer-spin-button:hover {
+    opacity: 0.8;
+  }
+
+  /* Tailwind 4 leaves buttons on the arrow cursor. Everything that takes a
+     click shows the pointer; a `cursor-*` utility still wins. */
+  :where(
+    button,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='menuitemcheckbox'],
+    [role='menuitemradio'],
+    [role='option'],
+    [role='switch'],
+    [role='checkbox'],
+    [role='radio'],
+    select,
+    summary,
+    input:is(
+      [type='checkbox'],
+      [type='radio'],
+      [type='file'],
+      [type='range'],
+      [type='color']
+    )
+  ):not(:disabled, [aria-disabled='true'], [data-disabled]) {
+    cursor: pointer;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    @apply font-mono;
+  }
+
+  svg.lucide {
+    width: 14px;
+    height: 14px;
+  }
+
+  svg {
+    stroke-width: 2;
+  }
+
+  /* Scrollbar styles */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.708 0 0 / 30%);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.708 0 0 / 50%);
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background: oklch(0.985 0 0 / 20%);
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.985 0 0 / 35%);
+  }
+
+  /* Firefox scrollbar */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(0.708 0 0 / 30%) transparent;
+  }
+
+  .dark * {
+    scrollbar-color: oklch(0.985 0 0 / 20%) transparent;
+  }
+
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  /* Hub: no animated gradients/"wandering" glare on the search field */
+  .hub-models-search-input {
+    animation: none !important;
+    background-image: none !important;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  [data-streamdown="code-block-header"] {
+    padding: 6px 16px !important;
+  }
+}
+
+/*
+ * HTML artifact "Print / Save as PDF". When the user prints an artifact, the
+ * app adds `.artifact-printing` to <body> and `.artifact-print-region` to the
+ * preview wrapper. We hide all app chrome and blow the preview iframe up to a
+ * full page so only the rendered artifact is captured.
+ */
+@media print {
+  body.artifact-printing * {
+    visibility: hidden !important;
+  }
+
+  body.artifact-printing .artifact-print-region,
+  body.artifact-printing .artifact-print-region * {
+    visibility: visible !important;
+  }
+
+  body.artifact-printing .artifact-print-region {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    z-index: 2147483647 !important;
+    background: #fff !important;
+  }
+
+  body.artifact-printing .artifact-print-region iframe {
+    width: 100% !important;
+    height: 100% !important;
+    border: 0 !important;
+  }
+}
+
+/* The empty chat's mark (components/LazyAtomicLogo.tsx) floats a few pixels
+ * on top of its own SVG displacement; reduced motion stills both. */
+.lazy-atomic-logo {
+  animation: lazy-atomic-float 9s ease-in-out infinite;
+}
+@keyframes lazy-atomic-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lazy-atomic-logo {
+    animation: none;
+  }
+}
+/* The toolbar sits beside the full-height rail, above the contextual
+ * sidebar and page. The content height inside the shell is the
+ * viewport minus that row. Pages size themselves with `h-svh`; remapping it
+ * here keeps them from running under the title bar without touching each one. */
+.app-shell {
+  padding-top: var(--window-titlebar-height);
+  height: 100svh;
+  overflow: hidden;
+  --app-content-height: calc(100svh - var(--window-titlebar-height));
+}
+.app-shell[data-onboarding='true'] {
+  padding: 0;
+  --app-content-height: 100svh;
+}
+.app-shell .h-svh {
+  height: var(--app-content-height);
+}
+.app-shell .min-h-svh {
+  min-height: var(--app-content-height);
+}
+
+/* One control scale across the shell: regular actions, fields and selects are
+ * 32px, compact icon actions 28px, large actions 36px. These rules sit outside
+ * any layer on purpose, so they win over a call site's own `h-*`/`size-*` and
+ * every screen lines up. Icon buttons stay square. Overlays render in portals
+ * outside `.app-shell` and only get the Button variants' own heights. */
+:root {
+  --control-height: 2rem;
+  --control-height-compact: 1.75rem;
+  --control-height-large: 2.25rem;
+  /* The row a page's title and actions sit in (containers/HeaderPage). */
+  --page-header-height: 3rem;
+}
+.app-shell :is(button, a)[data-size='default'],
+.app-shell :is(button, a)[data-size='sm'],
+.app-shell :is(button, a)[data-size='icon'],
+.app-shell :is(button, a)[data-size='icon-sm'],
+.app-shell input[data-slot='input'],
+.app-shell select,
+.app-shell button[data-mode] {
+  height: var(--control-height);
+  min-height: var(--control-height);
+}
+.app-shell :is(button, a):is([data-size='icon'], [data-size='icon-sm']) {
+  width: var(--control-height);
+}
+.app-shell :is(button, a):is([data-size='xs'], [data-size='icon-xs']) {
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
+}
+.app-shell :is(button, a)[data-size='icon-xs'] {
+  width: var(--control-height-compact);
+}
+.app-shell :is(button, a):is([data-size='lg'], [data-size='icon-lg']) {
+  height: var(--control-height-large);
+  min-height: var(--control-height-large);
+}
+.app-shell :is(button, a)[data-size='icon-lg'] {
+  width: var(--control-height-large);
+}
+/* Touch layouts keep both actions available. On a pointer-driven desktop the
+ * name and badge use that space until this particular row reveals its actions. */
+.sidebar-thread-row > a {
+  padding-right: 3.5rem;
+  transition-property: background-color;
+}
+
+@media (min-width: 48rem) and (hover: hover) {
+  .sidebar-thread-row:not(:hover, :focus-within, [data-menu-open]) {
+    > a {
+      padding-right: 0.5rem;
+    }
+    > [data-sidebar='menu-action'] {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .sidebar-thread-row:is(:hover, :focus-within, [data-menu-open]) [data-input-badge] {
+    @apply sr-only;
+  }
+}
+
+/* WebKit can reset Tailwind's registered translation variables to zero.
+   Keep the shared centered dialog inside the viewport after its entrance. */
+:where([data-slot='dialog-content'][class~='translate-x-[-50%]'][class~='translate-y-[-50%]']) {
+  translate: -50% -50%;
+}
+[data-selectable-icon] > [data-icon-solid] { display: none; }
+
+/* Use the solid glyph in selected navigation rows, tabs, choices and toggles.
+   Icons in actions nested inside a selected item keep their own state. */
+:where(
+  [data-active='true'],
+  [data-selected='true']:not([data-compact-index]),
+  [data-icon-selected='true'],
+  [aria-current]:not([aria-current='false'], [data-active='false']),
+  [role='tab'][aria-selected='true'],
+  [role='tab'][data-state='active'],
+  [aria-pressed='true'],
+  [role='menuitemcheckbox'][aria-checked='true'],
+  [role='menuitemradio'][aria-checked='true']
+) {
+  & > [data-selectable-icon],
+  & > [data-selection-icon-slot] > [data-selectable-icon] {
+    & > [data-icon-outline] { display: none; }
+    & > [data-icon-solid] { display: block; }
+  }
+}

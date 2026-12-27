@@ -1,0 +1,12 @@
+---
+date: 2026-12-26
+title: "Add native KDE Plasma Wayland graphics profiles and single-folder portable containment"
+---
+
+# 2026-12-26 — Add native KDE Plasma Wayland graphics profiles and single-folder portable containment
+
+- **Context:** Upstream Atomic Chat unconditionally forces `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Linux, ships macOS/Windows-only titlebar/effect flags in `tauri.linux.conf.json`, restores X11 window positions on Wayland, uses `xclip`/`xsel` for tray clipboard copies, and scatters configuration, caches, deep-link entries, and CLI copies across `~/.config`, `~/.local`, and `~/.cache`. On rolling distros like CachyOS running KDE Plasma 6 on Wayland with explicit-sync NVIDIA drivers (`>= 555`), this hurts scrolling smoothness, scaling sharpness, and single-folder portability.
+- **Decision:** Keep all fork customizations isolated in dedicated modules (`core::portable`, `core::kde_env`, `packaging/kde/`, `scripts/package-kde-portable.mjs`, `scripts/install-kde-portable.sh`) with minimal hooks in upstream files. Activate single-folder containment via the `atomic-chat-portable` marker (bridging KDE Breeze theme configs read-only and restoring host XDG env when launching external host tools), select WebKitGTK Wayland/DMA-BUF settings via a configurable `ATOMIC_KDE_GRAPHICS_MODE` (`auto`, `gpu`, `safe`, `software`, `x11`) backed by `<install-root>/kde.env`, and pin `tauri 2.12.5` / `tao 0.37.3` in `src-tauri/Cargo.lock` so KDE Plasma Wayland uses KWin's native Breeze Server-Side Decorations (`tauri-apps/tao#1218`) instead of `tao 0.34`'s forced GTK3 CSD `GtkHeaderBar`.
+- **Consequences:** Native CachyOS/Arch builds link up-to-date system WebKitGTK/GTK3 libraries, render native KWin Breeze Server-Side Decorations on Wayland with proper `chat.atomic.app` taskbar/titlebar icon identity and portal dark-mode detection, use hardware DMA-BUF GPU compositing by default on AMD/Intel and NVIDIA `>= 555` drivers with one-flag fallback (`--graphics=safe`), keep 100% of state inside one relocatable folder (upgradable in place without losing `profile/` or `kde.env`), and stay easy to merge with future upstream `atomicbot-ai/atomic-chat` commits.
+- **Owner:** @kirjolohi69
+- **Links:** `src-tauri/src/core/portable.rs`, `src-tauri/src/core/kde_env.rs`, `packaging/kde/`, `scripts/package-kde-portable.mjs`, `scripts/install-kde-portable.sh`, `.github/workflows/build-kde-linux.yml`, `README.md`
