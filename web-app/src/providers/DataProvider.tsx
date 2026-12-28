@@ -362,7 +362,7 @@ export function DataProvider() {
   }, [])
 
   useEffect(() => {
-    if (!IS_TAURI || isDev()) return
+    if (!IS_TAURI || IS_IOS || IS_ANDROID || isDev()) return
     ;(async () => {
       if (
         IS_MACOS &&
@@ -445,13 +445,21 @@ export function DataProvider() {
           )
         }
       })
-    serviceHub
-      .mcp()
-      .getMCPConfig()
-      .then((data) => {
-        setServers(data.mcpServers ?? {})
-        setSettings(data.mcpSettings ?? DEFAULT_MCP_SETTINGS)
+      .catch((error) => {
+        console.warn('Failed to load providers:', error)
       })
+    if (PlatformFeatures[PlatformFeature.MCP_SERVERS_SETTINGS]) {
+      serviceHub
+        .mcp()
+        .getMCPConfig()
+        .then((data) => {
+          setServers(data.mcpServers ?? {})
+          setSettings(data.mcpSettings ?? DEFAULT_MCP_SETTINGS)
+        })
+        .catch((error) => {
+          console.warn('Failed to load MCP config:', error)
+        })
+    }
     serviceHub
       .assistants()
       .getAssistants()
@@ -491,7 +499,13 @@ export function DataProvider() {
     let detachOpenUrl = () => {}
     let unsubscribe = () => {}
 
-    serviceHub.deeplink().getCurrent().then(handleDeepLink)
+    serviceHub
+      .deeplink()
+      .getCurrent()
+      .then(handleDeepLink)
+      .catch((error) => {
+        console.warn('Failed to read initial deep link:', error)
+      })
     // `onOpenUrl` hands back a detacher; dropping it left the handler
     // registered for the life of the process.
     serviceHub
@@ -516,6 +530,9 @@ export function DataProvider() {
         if (cancelled) unsub()
         else unsubscribe = unsub
       })
+      .catch((error) => {
+        console.warn('Failed to listen for deep link events:', error)
+      })
     return () => {
       cancelled = true
       detachOpenUrl()
@@ -530,6 +547,10 @@ export function DataProvider() {
       .fetchThreads()
       .then((threads) => {
         setThreads(threads)
+        setThreadsReady(true)
+      })
+      .catch((error) => {
+        console.warn('Failed to load threads:', error)
         setThreadsReady(true)
       })
   }, [serviceHub, setThreads])
@@ -555,6 +576,7 @@ export function DataProvider() {
   // The core's media catalog, asked again while the core is still starting.
   const mediaCatalog = useMediaCatalog((state) => state.catalog)
   useEffect(() => {
+    if (IS_IOS || IS_ANDROID) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const attempt = (left: number) => {
@@ -580,7 +602,7 @@ export function DataProvider() {
   }, [providers, mediaCatalog])
 
   useEffect(() => {
-    if (isDev()) {
+    if (isDev() || IS_IOS || IS_ANDROID) {
       return
     }
     checkForUpdate()

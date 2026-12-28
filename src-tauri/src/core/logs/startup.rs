@@ -100,7 +100,15 @@ pub(crate) fn setup<R: Runtime>(
         }
     }
     #[cfg(mobile)]
-    app.plugin(builder(Some(log_dir)).build())?;
+    {
+        if let Err(error) = app.plugin(builder(Some(log_dir)).build()) {
+            eprintln!(
+                "Cannot initialize mobile file logging at {}: {error}. Continuing without file logging.",
+                log_dir.display()
+            );
+            app.plugin(builder(None).build())?;
+        }
+    }
     Ok(())
 }
 

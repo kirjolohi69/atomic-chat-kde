@@ -43,7 +43,11 @@ export function ExtensionProvider({ children }: PropsWithChildren) {
           .then(() => ExtensionManager.getInstance().load())
       })()
     }
-    return extensionsSetupPromise.then(() => setFinishedSetup(true))
+    return extensionsSetupPromise
+      .catch((error) => {
+        console.error('Extension setup failed:', error)
+      })
+      .finally(() => setFinishedSetup(true))
   }, [])
 
   useEffect(() => {

@@ -4,7 +4,8 @@ import { useModelProvider } from '@/hooks/useModelProvider'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useHardware } from '@/hooks/useHardware'
 import { useApiServerLogLive } from '@/hooks/useApiServerLogFeed'
-import { isPlatformTauri } from '@/lib/platform/utils'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import {
   useBackendMismatch,
   type BackendRuntimeEvent,
@@ -23,7 +24,7 @@ export function GlobalEventHandler() {
   useApiServerLogLive()
 
   useEffect(() => {
-    if (!isPlatformTauri()) return
+    if (!PlatformFeatures[PlatformFeature.HARDWARE_MONITORING]) return
 
     let cancelled = false
 
@@ -47,7 +48,7 @@ export function GlobalEventHandler() {
 
   // Re-detect GPU when app becomes visible again (e.g. after system sleep on Linux - #6447)
   useEffect(() => {
-    if (!isPlatformTauri()) return
+    if (!PlatformFeatures[PlatformFeature.HARDWARE_MONITORING]) return
 
     const handleVisibilityChange = async () => {
       if (document.visibilityState !== 'visible') return

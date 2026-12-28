@@ -8,12 +8,16 @@ use core::{
     app::commands::get_jan_data_folder_path,
     downloads::models::DownloadManagerState,
     mcp::models::McpSettings,
-    setup::{self, setup_mcp},
+    setup,
     state::AppState,
 };
+#[cfg(desktop)]
+use core::setup::setup_mcp;
 use jan_utils::generate_app_token;
 use std::{collections::HashMap, sync::Arc};
-use tauri::{path::BaseDirectory, Manager, RunEvent};
+#[cfg(desktop)]
+use tauri::path::BaseDirectory;
+use tauri::{Manager, RunEvent};
 use tauri_plugin_store::StoreExt;
 use tokio::sync::Mutex;
 
@@ -689,14 +693,17 @@ pub fn run() {
                 log::error!("Failed to install extensions: {error}");
             }
 
-            // Migrate MCP servers
+            // Migrate MCP servers (desktop only)
+            #[cfg(desktop)]
             if let Err(e) = setup::migrate_mcp_servers(app.handle().clone(), store.clone()) {
                 log::error!("Failed to migrate MCP servers: {e}");
             }
 
+            #[cfg(desktop)]
             if let Err(e) = core::workspace::ensure_default_agent_workspace(&data_folder) {
                 log::error!("{e}");
             }
+            #[cfg(desktop)]
             match app.path().resolve(
                 core::skills::BUNDLED_AGENT_SKILLS_RESOURCE_DIR,
                 BaseDirectory::Resource,
@@ -765,6 +772,7 @@ pub fn run() {
                 });
             }
 
+            #[cfg(desktop)]
             setup_mcp(app);
             // Earlier releases wrote Atomic's settings into the config.toml
             // Codex shares with the ChatGPT app, where they could keep it from

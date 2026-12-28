@@ -23,8 +23,21 @@ const DB_NAME: &str = "jan.db";
 /// Global database pool for mobile platforms
 static DB_POOL: OnceLock<Mutex<Option<SqlitePool>>> = OnceLock::new();
 
-/// Initialize database with connection pool and run migrations
+/// Initialize database with connection pool and run migrations.
+/// Safe to call multiple times; subsequent calls reuse the existing pool.
 pub async fn init_database<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    ensure_pool(app).await.map(|_| ())
+}
+
+/// Return the initialized SQLite pool, lazily creating and migrating it on
+/// first access so early WebView commands never race with startup setup.
+async fn ensure_pool<R: Runtime>(app: &AppHandle<R>) -> Result<SqlitePool, String> {
+    let pool_mutex = DB_POOL.get_or_init(|| Mutex::new(None));
+    let mut pool_guard = pool_mutex.lock().await;
+    if let Some(pool) = pool_guard.as_ref() {
+        return Ok(pool.clone());
+    }
+
     // Get app data directory
     let app_data_dir = app
         .path()
@@ -94,30 +107,14 @@ pub async fn init_database<R: Runtime>(app: &AppHandle<R>) -> Result<(), String>
         .await
         .map_err(|e| format!("Failed to create created_at index: {}", e))?;
 
-    // Store pool globally
-    DB_POOL
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .await
-        .replace(pool);
-
+    *pool_guard = Some(pool.clone());
     log::info!("SQLite database initialized successfully for mobile platform");
-    Ok(())
-}
-
-/// Get database pool
-async fn get_pool() -> Result<SqlitePool, String> {
-    let pool_mutex = DB_POOL.get().ok_or("Database not initialized")?;
-
-    let pool_guard = pool_mutex.lock().await;
-    pool_guard
-        .clone()
-        .ok_or("Database pool not available".to_string())
+    Ok(pool)
 }
 
 /// List all threads from database
-pub async fn db_list_threads<R: Runtime>(_app_handle: AppHandle<R>) -> Result<Vec<Value>, String> {
-    let pool = get_pool().await?;
+pub async fn db_list_threads<R: Runtime>(app_handle: AppHandle<R>) -> Result<Vec<Value>, String> {
+    let pool = ensure_pool(&app_handle).await?;
 
     let rows = sqlx::query("SELECT data FROM threads ORDER BY updated_at DESC")
         .fetch_all(&pool)
@@ -137,10 +134,10 @@ pub async fn db_list_threads<R: Runtime>(_app_handle: AppHandle<R>) -> Result<Ve
 
 /// Create a new thread in database
 pub async fn db_create_thread<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     thread: Value,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let thread_id = thread
         .get("id")
@@ -161,10 +158,10 @@ pub async fn db_create_thread<R: Runtime>(
 
 /// Modify an existing thread in database
 pub async fn db_modify_thread<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     thread: Value,
 ) -> Result<(), String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let thread_id = thread
         .get("id")
@@ -185,10 +182,10 @@ pub async fn db_modify_thread<R: Runtime>(
 
 /// Delete a thread from database
 pub async fn db_delete_thread<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     thread_id: &str,
 ) -> Result<(), String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     // Messages will be auto-deleted via CASCADE
     sqlx::query("DELETE FROM threads WHERE id = ?1")
@@ -202,10 +199,10 @@ pub async fn db_delete_thread<R: Runtime>(
 
 /// List all messages for a thread from database
 pub async fn db_list_messages<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     thread_id: &str,
 ) -> Result<Vec<Value>, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let rows =
         sqlx::query("SELECT data FROM messages WHERE thread_id = ?1 ORDER BY created_at ASC")
@@ -227,10 +224,10 @@ pub async fn db_list_messages<R: Runtime>(
 
 /// Create a new message in database
 pub async fn db_create_message<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     message: Value,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let message_id = message
         .get("id")
@@ -257,10 +254,10 @@ pub async fn db_create_message<R: Runtime>(
 
 /// Modify an existing message in database
 pub async fn db_modify_message<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     message: Value,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let message_id = message
         .get("id")
@@ -281,11 +278,11 @@ pub async fn db_modify_message<R: Runtime>(
 
 /// Delete a message from database
 pub async fn db_delete_message<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     _thread_id: &str,
     message_id: &str,
 ) -> Result<(), String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     sqlx::query("DELETE FROM messages WHERE id = ?1")
         .bind(message_id)
@@ -298,10 +295,10 @@ pub async fn db_delete_message<R: Runtime>(
 
 /// Get thread assistant information from thread metadata
 pub async fn db_get_thread_assistant<R: Runtime>(
-    _app_handle: AppHandle<R>,
+    app_handle: AppHandle<R>,
     thread_id: &str,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let row = sqlx::query("SELECT data FROM threads WHERE id = ?1")
         .bind(thread_id)
@@ -329,7 +326,7 @@ pub async fn db_create_thread_assistant<R: Runtime>(
     thread_id: &str,
     assistant: Value,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let row = sqlx::query("SELECT data FROM threads WHERE id = ?1")
         .bind(thread_id)
@@ -357,7 +354,7 @@ pub async fn db_modify_thread_assistant<R: Runtime>(
     thread_id: &str,
     assistant: Value,
 ) -> Result<Value, String> {
-    let pool = get_pool().await?;
+    let pool = ensure_pool(&app_handle).await?;
 
     let row = sqlx::query("SELECT data FROM threads WHERE id = ?1")
         .bind(thread_id)

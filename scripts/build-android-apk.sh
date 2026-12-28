@@ -124,12 +124,17 @@ ensure_yarn4() {
   export PATH="$TMP_YARN_DIR:$PATH"
 }
 
-ensure_cleartext_gradle() {
-  local gradle_file="$REPO_ROOT/src-tauri/gen/android/app/build.gradle.kts"
-  [ -f "$gradle_file" ] || return 0
+ensure_android_host_patches() {
+  local android_app="$REPO_ROOT/src-tauri/gen/android/app"
+  local gradle_file="$android_app/build.gradle.kts"
+  local manifest_file="$android_app/src/main/AndroidManifest.xml"
+  local main_activity="$android_app/src/main/java/chat/atomic/android/MainActivity.kt"
+  local light_theme="$android_app/src/main/res/values/themes.xml"
+  local dark_theme="$android_app/src/main/res/values-night/themes.xml"
+
   # Allow the in-process Rust loopback proxy (http://127.0.0.1:1337) and
   # optional LAN/Tailscale Ollama HTTP endpoints inside Android release builds.
-  if grep -q 'manifestPlaceholders\["usesCleartextTraffic"\] = "false"' "$gradle_file"; then
+  if [ -f "$gradle_file" ] && grep -q 'manifestPlaceholders\["usesCleartextTraffic"\] = "false"' "$gradle_file"; then
     python3 - "$gradle_file" <<'PY'
 import sys
 from pathlib import Path
@@ -145,6 +150,102 @@ path.write_text(updated, encoding="utf-8")
 PY
     log "Enabled usesCleartextTraffic=true for release builds in app/build.gradle.kts"
   fi
+
+  # Ensure the soft keyboard resizes the WebView instead of covering the chat composer.
+  if [ -f "$manifest_file" ] && ! grep -q 'android:windowSoftInputMode=' "$manifest_file"; then
+    python3 - "$manifest_file" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+updated = text.replace(
+    'android:name=".MainActivity"',
+    'android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"',
+    1,
+)
+path.write_text(updated, encoding="utf-8")
+PY
+    log "Enabled android:windowSoftInputMode=adjustResize in AndroidManifest.xml"
+  fi
+
+  # Android 15/16 (API 35/36, e.g. Pixel 9a) enforces edge-to-edge rendering.
+  # Apply systemBars + displayCutout + IME insets to the content root and
+  # consume them so fixed web headers/composers stay inside safe areas without
+  # overlapping the status bar, camera cutout, gesture pill, or keyboard.
+  if [ -d "$(dirname "$main_activity")" ]; then
+    cat >"$main_activity" <<'KT'
+package chat.atomic.android
+
+import android.os.Bundle
+import android.view.View
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : TauriActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+
+    val contentView = findViewById<View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
+      val insets = windowInsets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or
+          WindowInsetsCompat.Type.displayCutout() or
+          WindowInsetsCompat.Type.ime()
+      )
+      view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+    ViewCompat.requestApplyInsets(contentView)
+  }
+}
+KT
+    log "Configured Android safe-area and IME insets in MainActivity.kt"
+  fi
+
+  # Match native Android window background to Atomic Chat light/dark surfaces.
+  if [ -f "$light_theme" ]; then
+    cat >"$light_theme" <<'XML'
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.atomic_chat" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">#FFF8F8F8</item>
+    </style>
+</resources>
+XML
+  fi
+  if [ -f "$dark_theme" ]; then
+    cat >"$dark_theme" <<'XML'
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.atomic_chat" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">#FF1C1C1E</item>
+    </style>
+</resources>
+XML
+  fi
+}
+
+verify_apk_tauri_config() {
+  local apk_path="$1"
+  python3 - "$apk_path" <<'PY'
+import json
+import sys
+import zipfile
+
+apk = sys.argv[1]
+with zipfile.ZipFile(apk, "r") as zf:
+    raw = zf.read("assets/tauri.conf.json").decode("utf-8")
+cfg = json.loads(raw)
+windows = cfg.get("app", {}).get("windows", [])
+if not isinstance(windows, list) or not any(
+    isinstance(w, dict) and w.get("label") == "main" for w in windows
+):
+    raise SystemExit(
+        f"ERROR: {apk} assets/tauri.conf.json is missing app.windows[label='main']: {windows!r}"
+    )
+print(f"Verified APK window config: {len(windows)} window(s), main present.")
+PY
 }
 
 main() {
@@ -203,7 +304,7 @@ main() {
     IS_TAURI=true IS_ANDROID=true yarn tauri android init --ci --skip-targets-install
   fi
 
-  ensure_cleartext_gradle
+  ensure_android_host_patches
 
   log "Generating Android launcher icons..."
   yarn tauri icon "$REPO_ROOT/src-tauri/icons/icon.png" >/dev/null 2>&1 || true
@@ -274,8 +375,9 @@ main() {
     rm -f "$aligned_apk" "${OUT_APK}.idsig"
   fi
 
-  log "Verifying APK signature..."
+  log "Verifying APK signature and embedded Tauri config..."
   "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$OUT_APK"
+  verify_apk_tauri_config "$OUT_APK"
 
   local size_h sha
   size_h="$(du -h "$OUT_APK" | awk '{print $1}')"
