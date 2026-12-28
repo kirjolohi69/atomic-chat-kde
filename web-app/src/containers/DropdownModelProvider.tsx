@@ -25,6 +25,7 @@ import {
   isProviderConnected,
 } from '@/lib/cloud-providers'
 import { PlatformFeatures } from '@/lib/platform/const'
+import { isPlatformAndroid } from '@/lib/platform/utils'
 import { PlatformFeature } from '@/lib/platform/types'
 import {
   ModelSourceBadge,
@@ -1540,12 +1541,18 @@ const DropdownModelProvider = memo(function DropdownModelProvider({
                   size="sm"
                   onClick={() => {
                     setOpen(false)
-                    void navigate({ to: route.endpoints.index })
+                    void navigate({
+                      to: isPlatformAndroid()
+                        ? route.cloud.index
+                        : route.endpoints.index,
+                    })
                   }}
                   className="w-full min-w-0"
                 >
                   <span className="min-w-0 truncate">
-                    Manage Ollama &amp; Cloud models
+                    {isPlatformAndroid()
+                      ? 'Manage Cloud models'
+                      : 'Manage Ollama & Cloud models'}
                   </span>
                 </Button>
               </div>

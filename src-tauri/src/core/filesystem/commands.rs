@@ -3,6 +3,7 @@
 use super::helpers::resolve_path;
 use super::models::{DialogOpenOptions, FileStat};
 use crate::core::atomic_core::splash_write::with_splash_write;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rfd::AsyncFileDialog;
 use std::fs;
 use tauri::Runtime;
@@ -579,7 +580,8 @@ pub(super) fn dialog_outcome(
     Ok(())
 }
 
-// rfd native file dialog
+// rfd native file dialog (desktop only)
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 #[cfg_attr(feature = "e2e", allow(unreachable_code, unused_variables, unused_mut))]
 pub async fn open_dialog<R: Runtime>(
@@ -657,6 +659,16 @@ pub async fn open_dialog<R: Runtime>(
     Ok(result.map(|file| serde_json::Value::String(file.path().to_string_lossy().to_string())))
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn open_dialog<R: Runtime>(
+    _window: tauri::Window<R>,
+    _options: Option<DialogOpenOptions>,
+) -> Result<Option<serde_json::Value>, String> {
+    Ok(None)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 #[cfg_attr(feature = "e2e", allow(unreachable_code, unused_variables, unused_mut))]
 pub async fn save_dialog<R: Runtime>(
@@ -706,4 +718,13 @@ pub async fn save_dialog<R: Runtime>(
         usize::from(result.is_some()),
     )?;
     Ok(result.map(|file| file.path().to_string_lossy().to_string()))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn save_dialog<R: Runtime>(
+    _window: tauri::Window<R>,
+    _options: Option<DialogOpenOptions>,
+) -> Result<Option<String>, String> {
+    Ok(None)
 }

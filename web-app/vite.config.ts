@@ -112,7 +112,8 @@ export default defineConfig(({ mode }) => {
         process.env.TAURI_ENV_PLATFORM?.includes('ios') ?? false
       ),
       IS_ANDROID: JSON.stringify(
-        process.env.TAURI_ENV_PLATFORM?.includes('android') ?? false
+        process.env.IS_ANDROID === 'true' ||
+          Boolean(process.env.TAURI_ENV_PLATFORM?.includes('android'))
       ),
       IS_ARM64: JSON.stringify(process.env.TAURI_ENV_ARCH === 'aarch64'),
       PLATFORM: JSON.stringify(process.env.TAURI_ENV_PLATFORM),

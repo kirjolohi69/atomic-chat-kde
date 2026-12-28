@@ -15,6 +15,7 @@ import {
 } from '@/lib/cloud-providers'
 import { PlatformFeatures } from '@/lib/platform/const'
 import { PlatformFeature } from '@/lib/platform/types'
+import { isPlatformAndroid } from '@/lib/platform/utils'
 import { isEmbeddingOnlyModel } from '@/lib/answerable-model'
 import { getModelCapabilities, toolCallSupport } from '@/lib/models'
 
@@ -112,7 +113,9 @@ export const useModelProvider = create<ModelProviderState>()(
       // TurboQuant remains separately selectable and persisted when chosen.
       selectedProvider: PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
         ? LOCAL_LLAMACPP_PROVIDER
-        : 'ollama',
+        : isPlatformAndroid()
+          ? ''
+          : 'ollama',
       selectedModel: null,
       deletedModels: [],
       getModelBy: (modelId: string) => {
@@ -263,11 +266,21 @@ export const useModelProvider = create<ModelProviderState>()(
             'automatic1111',
             'sdcpp-server',
           ])
+          const isLoopbackUrl = (url: string | undefined) =>
+            !url ||
+            /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(
+              url.trim()
+            )
           const isAllowedProvider = (provider: ModelProvider) =>
             PlatformFeatures[PlatformFeature.LOCAL_INFERENCE] ||
             (!isLocalEngineProvider(provider) &&
               (provider.custom_endpoint === true ||
-                !removedBuiltins.has(provider.provider)))
+                (!removedBuiltins.has(provider.provider) &&
+                  !(
+                    isPlatformAndroid() &&
+                    provider.provider === 'ollama' &&
+                    isLoopbackUrl(provider.base_url)
+                  ))))
 
           const nextProviders = [
             ...updatedProviders,

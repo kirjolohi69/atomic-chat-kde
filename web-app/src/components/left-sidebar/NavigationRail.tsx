@@ -43,6 +43,7 @@ import type { PeekSection } from './use-sidebar-peek'
 import { ResourceStatus } from './ResourceStatus'
 import { SidebarAccount, DownloadStatus } from './SidebarUtilities'
 import { PlatformFeatures } from '@/lib/platform/const'
+import { isPlatformAndroid } from '@/lib/platform/utils'
 import { PlatformFeature } from '@/lib/platform/types'
 
 const NEW_ISSUE_URL = 'https://github.com/kirjolohi69/atomic-chat-kde/issues/new'
@@ -293,7 +294,13 @@ export function NavigationRail({
         {item(
           'models',
           t('common:navigation.modelsHub'),
-          { to: showModelHub ? route.hub.index : route.endpoints.index },
+          {
+            to: showModelHub
+              ? route.hub.index
+              : isPlatformAndroid()
+                ? route.cloud.index
+                : route.endpoints.index,
+          },
           <Models size={18} />
         )}
       </div>

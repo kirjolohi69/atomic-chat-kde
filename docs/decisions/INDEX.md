@@ -431,6 +431,7 @@ decision is reversed, add a new one that says which record it supersedes.
 
 ## Packaging, installers, autostart & platform policy (44)
 
+- **2026-12-28** — [Build a Cloud-focused Android arm64-v8a APK from the Tauri v2 mobile target](2026-12-28-android-cloud-apk-build.md)
 - **2026-12-27** — [Restrict Atomic Chat KDE to external Ollama and Cloud providers only](2026-12-27-ollama-and-cloud-only-mode.md)
 - **2026-12-26** — [Add native KDE Plasma Wayland graphics profiles and single-folder portable containment](2026-12-26-kde-plasma-wayland-portable-install.md)
 - **2026-12-26** — [Keep the selected profile and rebuild incomplete desktop extensions](2026-12-26-recover-desktop-startup.md)

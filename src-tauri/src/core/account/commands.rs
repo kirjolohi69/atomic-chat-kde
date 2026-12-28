@@ -70,6 +70,7 @@ pub(in crate::core::account) async fn announce_if_lost<R: Runtime, T>(
 
 fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::api::TunnelState;
 use super::protocol::{is_dialable_url, Endpoint, EndpointKind};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::core::atomic_core::commands::AtomicCoreClient;
 
 /// The public API's reachability, as the core reports it.
@@ -138,16 +139,24 @@ impl<R: Runtime> CoreEnv<R> {
     }
 
     async fn get(&self, path: &str) -> Option<Value> {
-        let client = self.app.try_state::<AtomicCoreClient>()?;
-        if !client.is_enabled() {
-            return None;
-        }
-        match client.call("GET", path, None).await {
-            Ok(value) => Some(value),
-            Err(err) => {
-                log::debug!("[remote] core {path} unavailable: {}", err.message);
-                None
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let client = self.app.try_state::<AtomicCoreClient>()?;
+            if !client.is_enabled() {
+                return None;
             }
+            match client.call("GET", path, None).await {
+                Ok(value) => Some(value),
+                Err(err) => {
+                    log::debug!("[remote] core {path} unavailable: {}", err.message);
+                    None
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = path;
+            None
         }
     }
 }
@@ -167,17 +176,25 @@ impl<R: Runtime> HostEnv for CoreEnv<R> {
     }
 
     async fn push_client_keys(&self, keys: Vec<String>) -> Result<(), String> {
-        let Some(client) = self.app.try_state::<AtomicCoreClient>() else {
-            return Err("the core is not attached".to_string());
-        };
-        if !client.is_enabled() {
-            return Err("the core is not attached".to_string());
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let Some(client) = self.app.try_state::<AtomicCoreClient>() else {
+                return Err("the core is not attached".to_string());
+            };
+            if !client.is_enabled() {
+                return Err("the core is not attached".to_string());
+            }
+            client
+                .call("PUT", "/server/client-keys", Some(json!({ "keys": keys })))
+                .await
+                .map(|_| ())
+                .map_err(|e| format!("{}: {}", e.code, e.message))
         }
-        client
-            .call("PUT", "/server/client-keys", Some(json!({ "keys": keys })))
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("{}: {}", e.code, e.message))
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let _ = keys;
+            Err("the core is not attached".to_string())
+        }
     }
 }
 

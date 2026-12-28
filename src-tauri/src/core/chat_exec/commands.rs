@@ -120,15 +120,23 @@ async fn detect<R: Runtime>(app: &AppHandle<R>) -> Prepared {
 /// dirs on Linux (often localized), known folders on Windows (often moved
 /// into OneDrive).
 fn user_folders<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, PathBuf)> {
-    let paths = app.path();
-    [
-        ("desktop", paths.desktop_dir()),
-        ("documents", paths.document_dir()),
-        ("downloads", paths.download_dir()),
-    ]
-    .into_iter()
-    .filter_map(|(kind, dir)| dir.ok().filter(|dir| dir.is_dir()).map(|dir| (kind, dir)))
-    .collect()
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let paths = app.path();
+        [
+            ("desktop", paths.desktop_dir()),
+            ("documents", paths.document_dir()),
+            ("downloads", paths.download_dir()),
+        ]
+        .into_iter()
+        .filter_map(|(kind, dir)| dir.ok().filter(|dir| dir.is_dir()).map(|dir| (kind, dir)))
+        .collect()
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Vec::new()
+    }
 }
 
 /// How a folder is named to the model: `~/…` under the home folder on

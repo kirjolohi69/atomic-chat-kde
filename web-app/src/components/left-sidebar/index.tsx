@@ -42,6 +42,7 @@ import { route } from '@/constants/routes'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { PlatformFeatures } from '@/lib/platform/const'
 import { PlatformFeature } from '@/lib/platform/types'
+import { isPlatformAndroid } from '@/lib/platform/utils'
 import { useProjectDialog } from '@/hooks/useProjectDialog'
 import { useSearchDialog } from '@/hooks/useSearchDialog'
 import { useThreadManagement } from '@/hooks/useThreadManagement'
@@ -219,18 +220,41 @@ function ModelsNavigation() {
             active={onHub}
           />
         )}
-        <NavRow
-          to={route.endpoints.index}
-          label={showLocalHub ? t('common:navigation.customEndpoint') : 'Ollama & Endpoints'}
-          icon={<Network size={16} />}
-          active={isPathActive(pathname, route.endpoints.index)}
-        />
-        <NavRow
-          to={route.cloud.index}
-          label={t('common:navigation.cloudProviders')}
-          icon={<Cloud size={16} />}
-          active={isPathActive(pathname, route.cloud.index)}
-        />
+        {isPlatformAndroid() ? (
+          <>
+            <NavRow
+              to={route.cloud.index}
+              label={t('common:navigation.cloudProviders')}
+              icon={<Cloud size={16} />}
+              active={isPathActive(pathname, route.cloud.index)}
+            />
+            <NavRow
+              to={route.endpoints.index}
+              label={t('common:navigation.customEndpoint')}
+              icon={<Network size={16} />}
+              active={isPathActive(pathname, route.endpoints.index)}
+            />
+          </>
+        ) : (
+          <>
+            <NavRow
+              to={route.endpoints.index}
+              label={
+                showLocalHub
+                  ? t('common:navigation.customEndpoint')
+                  : 'Ollama & Endpoints'
+              }
+              icon={<Network size={16} />}
+              active={isPathActive(pathname, route.endpoints.index)}
+            />
+            <NavRow
+              to={route.cloud.index}
+              label={t('common:navigation.cloudProviders')}
+              icon={<Cloud size={16} />}
+              active={isPathActive(pathname, route.cloud.index)}
+            />
+          </>
+        )}
         {showLocalEngines && (
           <NavRow
             to={route.settings.model_providers}

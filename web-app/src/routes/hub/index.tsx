@@ -264,7 +264,12 @@ function HubRoute() {
   const navigate = useNavigate()
   const search = Route.useSearch()
   if (!PlatformFeatures[PlatformFeature.MODEL_HUB]) {
-    return <Navigate to={route.endpoints.index} replace />
+    return (
+      <Navigate
+        to={IS_ANDROID ? route.cloud.index : route.endpoints.index}
+        replace
+      />
+    )
   }
   return (
     <HubLocationContext.Provider value={{ search, navigate }}>

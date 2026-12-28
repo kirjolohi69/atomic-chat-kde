@@ -7,6 +7,25 @@ pub mod app;
 pub mod artifact;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod atomic_core;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod atomic_core {
+    pub mod splash_write {
+        use std::path::PathBuf;
+        use tauri::{AppHandle, Runtime};
+
+        pub(crate) async fn with_splash_write<R, T, F>(
+            _app: &AppHandle<R>,
+            _paths: &[PathBuf],
+            action: F,
+        ) -> Result<T, String>
+        where
+            R: Runtime,
+            F: std::future::Future<Output = Result<T, String>>,
+        {
+            action.await
+        }
+    }
+}
 pub mod auth;
 pub mod chat_exec;
 pub mod downloads;

@@ -4,6 +4,7 @@ import { route } from '@/constants/routes'
 import { DownloadsPage } from '@/containers/downloads/DownloadsPage'
 import { PlatformFeatures } from '@/lib/platform/const'
 import { PlatformFeature } from '@/lib/platform/types'
+import { isPlatformAndroid } from '@/lib/platform/utils'
 
 /**
  * Models Hub → Downloads: what is on this computer and how much room it
@@ -16,7 +17,12 @@ export const Route = createFileRoute(route.downloads as any)({
 
 function DownloadsRoute() {
   if (!PlatformFeatures[PlatformFeature.MODEL_HUB]) {
-    return <Navigate to={route.endpoints.index} replace />
+    return (
+      <Navigate
+        to={isPlatformAndroid() ? route.cloud.index : route.endpoints.index}
+        replace
+      />
+    )
   }
   return <DownloadsPage />
 }

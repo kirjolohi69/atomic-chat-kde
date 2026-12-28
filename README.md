@@ -87,11 +87,24 @@ Adds a single `.desktop` entry pointing at your portable folder (for Kickoff, KR
 ```
 
 ### 4. Using Ollama & Cloud Models
-1. **Ollama:** Start your system Ollama service (`systemctl start ollama` or `ollama serve`), open **Models → Ollama & Endpoints**, click **Ollama**, and refresh models (default `http://localhost:11434/v1`).
-2. **Cloud providers:** Open **Models → Cloud providers**, pick any provider (OpenAI, Anthropic, Gemini, OpenRouter, etc.), and paste your API key.
+1. **Ollama:** Start your system Ollama service (`systemctl start ollama` or `ollama serve`), open **Models → Ollama & Endpoints**, click **Ollama**, and refresh models (default `http://localhost:11434/v1`). Vision capabilities and live context length (including `OLLAMA_CONTEXT_LENGTH`) are auto-detected via Ollama's `/api/show` and `/api/ps`.
+2. **Cloud providers:** Open **Models → Cloud providers**, pick any provider (OpenAI, Anthropic, Gemini, OpenRouter, etc.), and paste your API key. Manual and automatic chat history compaction work on both Ollama and Cloud threads.
+
+---
+
+## Android APK (Cloud Models + Custom Endpoints)
+
+The repository also builds a streamlined **Android `arm64-v8a` APK** (`chat.atomic.android`, Android 7.0+ / API 24+) focused on Cloud API providers and Custom Endpoints (with no bundled local inference engines).
+
+- **Download from GitHub Actions:** Every push to `main` (or manual dispatch of **Build Android APK**) uploads a signed `atomic-chat-android-arm64.apk` artifact under the repository's **Actions** tab.
+- **Build locally:** Requires JDK 21, Android SDK + NDK (`28.2.13676358`), Rust (`aarch64-linux-android`), and Node/Yarn 4:
+
+```bash
+./scripts/build-android-apk.sh dist/atomic-chat-android-arm64.apk
+```
 
 ---
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Derived from the Apache-2.0 open-source Atomic Chat / Jan codebase and extensively customized for personal KDE Plasma 6 Wayland use.
+Licensed under the [Apache License 2.0](LICENSE). Derived from the Apache-2.0 open-source Atomic Chat / Jan codebase and extensively customized for personal KDE Plasma 6 Wayland and Android Cloud use.
