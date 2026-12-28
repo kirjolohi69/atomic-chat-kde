@@ -16,6 +16,9 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-android-apk:
     name: Android arm64-v8a APK
@@ -62,12 +65,13 @@ jobs:
         run: yarn install --immutable
 
       - name: Restore optional signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Build and sign Android APK
         env:
@@ -86,3 +90,36 @@ jobs:
             dist/atomic-chat-android-arm64.apk
             dist/atomic-chat-android-arm64.apk.sha256
           retention-days: 30
+
+      - name: Publish GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="$(awk '{print $1}' dist/atomic-chat-android-arm64.apk.sha256)"
+          NOTES="$(cat <<EOF
+          Streamlined Android \`arm64-v8a\` build of Atomic Chat focused on Cloud API providers and Custom Endpoints (no bundled local inference engines).
+
+          - **Package ID:** \`chat.atomic.android\` (installs cleanly alongside any Play Store build)
+          - **ABI:** \`arm64-v8a\` (Android 7.0+ / API 24+)
+          - **Features:** Cloud providers (OpenAI, Anthropic, Gemini, OpenRouter, xAI, Groq, Mistral, etc.), Custom Endpoints (for connecting to remote Ollama later), manual & automatic chat compaction, SQLite thread persistence, and in-process loopback proxy.
+          - **Commit:** \`${GITHUB_SHA::9}\`
+          - **SHA-256:** \`${SHA}\`
+          EOF
+          )"
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest \
+              dist/atomic-chat-android-arm64.apk \
+              dist/atomic-chat-android-arm64.apk.sha256 \
+              --clobber
+            gh release edit android-latest \
+              --target main \
+              --title "Atomic Chat Android (Cloud)" \
+              --notes "$NOTES"
+          else
+            gh release create android-latest \
+              dist/atomic-chat-android-arm64.apk \
+              dist/atomic-chat-android-arm64.apk.sha256 \
+              --target main \
+              --title "Atomic Chat Android (Cloud)" \
+              --notes "$NOTES"
+          fi
