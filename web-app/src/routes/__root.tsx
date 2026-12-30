@@ -62,6 +62,8 @@ import {
   WINDOW_TITLEBAR_HEIGHT,
 } from '@/lib/navigation'
 import { ManagedEngineOperationBar } from '@/containers/managed-engine/ManagedEngineOperationBar'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -113,6 +115,7 @@ const AppLayout = () => {
   // a notification while the chat is closed. Idle until the first message.
   useSupportChatSync()
   const isSetupCompleted = useSetupCompleted()
+  const localInferenceEnabled = PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
 
   return (
     <div className="bg-neutral-50 dark:bg-background size-full relative">
@@ -140,15 +143,15 @@ const AppLayout = () => {
         <AnalyticProvider />
         {!onOnboarding && <KeyboardShortcutsProvider />}
         <DialogAppUpdater />
-        {isSetupCompleted && <BackendUpdater />}
+        {localInferenceEnabled && isSetupCompleted && <BackendUpdater />}
         {/* ATO-528/531: offers a new inference-engine build. Gated on
             the same flag as <BackendUpdater /> — an engine update is
             noise while onboarding is still picking the first one. */}
-        {isSetupCompleted && <EngineUpdateBanner />}
-        {isSetupCompleted && <AtomicEngineInstallBanner />}
+        {localInferenceEnabled && isSetupCompleted && <EngineUpdateBanner />}
+        {localInferenceEnabled && isSetupCompleted && <AtomicEngineInstallBanner />}
         {/* ATO-530: a load the user is waiting on, top-right — the opposite
             corner from the update banners above, so the two never meet. */}
-        {isSetupCompleted && <ModelLoadSnackbar />}
+        {localInferenceEnabled && isSetupCompleted && <ModelLoadSnackbar />}
         {/* Unlike the recommendation dialogs above, this dialog only opens
             after ChatInput dispatches a mismatch prompt. Keep it mounted for
             upgraded/legacy users whose setup-completed flag is absent. */}
@@ -156,7 +159,7 @@ const AppLayout = () => {
           <Outlet />
         ) : (
           <>
-            <SuboptimalBackendDialog />
+            {localInferenceEnabled && <SuboptimalBackendDialog />}
             <WhatsNewDialog />
             <SettingsProvider>
               <LeftSidebar />

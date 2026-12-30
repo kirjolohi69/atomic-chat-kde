@@ -7,6 +7,8 @@ import { useHardware } from '@/hooks/useHardware'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { ExtensionManager } from '@/lib/extension'
 import { isOnboardingPending } from '@/lib/onboarding'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { isPlatformTauri } from '@/lib/platform/utils'
 import { switchBackendThroughCore } from '@/services/engines/update'
 import {
@@ -46,7 +48,12 @@ export function StartupBackendCoordinator() {
   >({})
 
   useEffect(() => {
-    if (!isPlatformTauri() || (!IS_WINDOWS && !IS_LINUX)) return
+    if (
+      !isPlatformTauri() ||
+      (!IS_WINDOWS && !IS_LINUX) ||
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+    )
+      return
     if (!hardwareReady || isOnboardingPending(providers)) return
 
     if (!startupRefreshPromise) {

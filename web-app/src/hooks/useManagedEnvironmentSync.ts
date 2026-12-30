@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 
 import { useServiceHub } from '@/hooks/useServiceHub'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { readManagedSnapshot } from '@/services/managed-environment/client'
 import { startManagedEnvironmentSync } from '@/services/managed-environment/sync'
 import { HOST_STEP_RUNNING_EVENT, useRunningHostSteps } from '@/stores/host-step-running-store'
@@ -14,7 +16,11 @@ export function useManagedEnvironmentSync(): void {
   const serviceHub = useServiceHub()
 
   useEffect(() => {
-    if (!IS_LINUX && !IS_WINDOWS) return
+    if (
+      (!IS_LINUX && !IS_WINDOWS) ||
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+    )
+      return
     let stop: (() => void) | undefined
     let cancelled = false
     void startManagedEnvironmentSync({

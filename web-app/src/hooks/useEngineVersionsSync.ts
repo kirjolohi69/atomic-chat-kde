@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 
 import { clearLegacyEngineUpdateOffers } from '@/lib/engineUpdateOffer'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { useEngineVersionsStore } from '@/stores/engine-versions-store'
 
 /**
@@ -11,7 +13,13 @@ import { useEngineVersionsStore } from '@/stores/engine-versions-store'
  */
 export function useEngineVersionsSync(): void {
   useEffect(() => {
-    if (!IS_TAURI || IS_IOS || IS_ANDROID) return
+    if (
+      !IS_TAURI ||
+      IS_IOS ||
+      IS_ANDROID ||
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+    )
+      return
     clearLegacyEngineUpdateOffers()
     return useEngineVersionsStore.getState().bind()
   }, [])

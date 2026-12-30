@@ -5,6 +5,8 @@ import { useServiceHub } from '@/hooks/useServiceHub'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { useDownloadStore } from '@/hooks/useDownloadStore'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { refreshAppManagedProviders } from '@/lib/provider-visibility'
 import { restoreInterruptedDownloads } from '@/lib/interrupted-downloads'
 import { listStrataPreparations } from '@/services/strata/core'
@@ -18,7 +20,13 @@ import {
 export function useStrataSync() {
   const services = useServiceHub()
   useEffect(() => {
-    if (!IS_TAURI || IS_IOS || IS_ANDROID) return
+    if (
+      !IS_TAURI ||
+      IS_IOS ||
+      IS_ANDROID ||
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+    )
+      return
     let active = true
     let recovering = false
     async function refreshModels() {
