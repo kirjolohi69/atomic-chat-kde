@@ -60,6 +60,7 @@ src-tauri/resources/llamacpp-backend-upstream/*
 src-tauri/resources/lib
 src-tauri/resources/bin
 src-tauri/resources/pi/
+src-tauri/resources/atomic-agent/
 src-tauri/resources/.pi-install-*/
 src-tauri/icons/*
 !src-tauri/icons/icon.png

@@ -87,6 +87,7 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::process_env::tests -- --test-threads=1
           cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::webview_store::tests -- --test-threads=1
           cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::updater::package_managed::tests -- --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features test-tauri --lib core::atomic_agent::tests -- --test-threads=1
 
   build-portable-bundle:
     name: Build Single-Folder Linux Bundle (${{ inputs.target_cpu || 'x86-64-v4' }})
@@ -165,6 +166,7 @@ jobs:
           yarn build:extensions
           yarn download:bin
           yarn download:core
+          node scripts/download-atomic-agent.mjs
           yarn build:icon
           yarn copy:assets:tauri
           node scripts/download-core.mjs --verify-only

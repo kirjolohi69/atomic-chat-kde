@@ -1,0 +1,638 @@
+import { create } from 'zustand'
+import type { UIMessage } from 'ai'
+import { ChatCompletionRole, MessageStatus, type ThreadMessage } from '@janhq/core'
+import { toast } from 'sonner'
+
+import { useAgentMode } from '@/hooks/useAgentMode'
+import { useGeneralSetting } from '@/hooks/useGeneralSetting'
+import { useModelProvider } from '@/hooks/useModelProvider'
+import { useThreads } from '@/hooks/useThreads'
+import { getServiceHub } from '@/hooks/useServiceHub'
+import type { InitialMessageFile } from '@/hooks/useInitialMessage'
+import { renderInstructions } from '@/lib/instructionTemplate'
+import {
+  convertThreadMessagesToUIMessages,
+  extractContentPartsFromUIMessage,
+} from '@/lib/messages'
+import { resolveAssistantForThread } from '@/lib/samplingParams'
+import {
+  applyAtomicAgentTurnEvent,
+  buildSyncProviderPayload,
+  createEmptyAssistantMessage,
+  mapApprovalModeToCodingMode,
+  sessionPayloadToUiMessages,
+  type AtomicAgentApprovalRequest,
+  type AtomicAgentPlanItem,
+  type AtomicAgentTurnDraft,
+} from '@/lib/atomic-agent/events'
+import {
+  answerAtomicAgentQuestion,
+  atomicAgentStatus,
+  cancelAtomicAgentTurn,
+  compactAtomicAgent,
+  getAtomicAgentSession,
+  resolveAtomicAgentApproval,
+  runAtomicAgentTurn,
+  setAtomicAgentMode,
+  steerAtomicAgent,
+  submitAtomicAgentShellSecret,
+  subscribeAtomicAgentEvents,
+  syncAtomicAgentProvider,
+  type AtomicAgentStatus,
+  type AtomicAgentStreamEnvelope,
+} from '@/services/atomic-agent/tauri'
+
+export type AtomicAgentThreadView = {
+  messages: UIMessage[]
+  sessionId?: string
+  streaming: boolean
+  starting: boolean
+  compacting: boolean
+  status?: string
+  error?: string
+  plan: AtomicAgentPlanItem[]
+  approvals: AtomicAgentApprovalRequest[]
+  context: { tokens: number | null; contextWindow: number }
+  fileRevision: number
+}
+
+export const emptyAtomicAgentView: AtomicAgentThreadView = {
+  messages: [],
+  streaming: false,
+  starting: false,
+  compacting: false,
+  plan: [],
+  approvals: [],
+  context: { tokens: null, contextWindow: 0 },
+  fileRevision: 0,
+}
+
+type AtomicAgentStoreState = {
+  status: AtomicAgentStatus | null
+  eventsSubscribed: boolean
+  threads: Record<string, AtomicAgentThreadView>
+  sessionToThread: Record<string, string>
+  activeThreadId?: string
+}
+
+export const useAtomicAgentStore = create<AtomicAgentStoreState>(() => ({
+  status: null,
+  eventsSubscribed: false,
+  threads: {},
+  sessionToThread: {},
+  activeThreadId: undefined,
+}))
+
+function updateThread(
+  threadId: string,
+  updater: (prev: AtomicAgentThreadView) => AtomicAgentThreadView
+) {
+  useAtomicAgentStore.setState((state) => {
+    const prev = state.threads[threadId] ?? emptyAtomicAgentView
+    return {
+      threads: {
+        ...state.threads,
+        [threadId]: updater(prev),
+      },
+    }
+  })
+}
+
+function parseApprovalEnvelope(
+  envelope: AtomicAgentStreamEnvelope
+): AtomicAgentApprovalRequest | null {
+  if (envelope.event !== 'approval_request') return null
+  const data = envelope.data
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const rec = data as Record<string, unknown>
+  const approvalId =
+    typeof rec.approvalId === 'string' && rec.approvalId
+      ? rec.approvalId
+      : undefined
+  if (!approvalId) return null
+
+  return {
+    approvalId,
+    sessionId:
+      typeof rec.sessionId === 'string' ? rec.sessionId : undefined,
+    tool: typeof rec.tool === 'string' ? rec.tool : 'tool',
+    category: typeof rec.category === 'string' ? rec.category : 'action',
+    reason: typeof rec.reason === 'string' ? rec.reason : '',
+    preview: typeof rec.preview === 'string' ? rec.preview : undefined,
+    affectedResources: Array.isArray(rec.affectedResources)
+      ? rec.affectedResources.filter((v): v is string => typeof v === 'string')
+      : undefined,
+    commandShape:
+      typeof rec.commandShape === 'string' ? rec.commandShape : undefined,
+    riskLevel: typeof rec.riskLevel === 'string' ? rec.riskLevel : undefined,
+    riskNote: typeof rec.riskNote === 'string' ? rec.riskNote : undefined,
+    riskReason: typeof rec.riskReason === 'string' ? rec.riskReason : undefined,
+    egress:
+      rec.egress && typeof rec.egress === 'object'
+        ? (rec.egress as AtomicAgentApprovalRequest['egress'])
+        : undefined,
+    canAlways: Boolean(rec.canAlways),
+    alwaysLabel:
+      typeof rec.alwaysLabel === 'string' ? rec.alwaysLabel : undefined,
+    canShape:
+      rec.canShape !== undefined
+        ? Boolean(rec.canShape)
+        : Boolean(typeof rec.commandShape === 'string' && rec.commandShape),
+    question:
+      rec.question && typeof rec.question === 'object'
+        ? (rec.question as AtomicAgentApprovalRequest['question'])
+        : undefined,
+    secretPrompt:
+      rec.secretPrompt && typeof rec.secretPrompt === 'object'
+        ? (rec.secretPrompt as AtomicAgentApprovalRequest['secretPrompt'])
+        : undefined,
+  }
+}
+
+async function ensureEventsSubscribed(): Promise<void> {
+  if (useAtomicAgentStore.getState().eventsSubscribed) return
+  useAtomicAgentStore.setState({ eventsSubscribed: true })
+  try {
+    await subscribeAtomicAgentEvents((envelope) => {
+      const approval = parseApprovalEnvelope(envelope)
+      if (!approval) return
+      const store = useAtomicAgentStore.getState()
+      const targetThreadId =
+        (approval.sessionId && store.sessionToThread[approval.sessionId]) ||
+        store.activeThreadId ||
+        Object.keys(store.threads).find((tid) => store.threads[tid]?.streaming)
+
+      if (!targetThreadId) return
+      updateThread(targetThreadId, (prev) => {
+        if (prev.approvals.some((a) => a.approvalId === approval.approvalId)) {
+          return prev
+        }
+        return {
+          ...prev,
+          approvals: [...prev.approvals, approval],
+        }
+      })
+    })
+  } catch (err) {
+    useAtomicAgentStore.setState({ eventsSubscribed: false })
+    console.warn('[atomic-agent] failed to subscribe to /api/events:', err)
+  }
+}
+
+export async function refreshAtomicAgentStatus(): Promise<AtomicAgentStatus> {
+  try {
+    const status = await atomicAgentStatus()
+    useAtomicAgentStore.setState({ status })
+    return status
+  } catch {
+    const fallback: AtomicAgentStatus = {
+      available: false,
+      running: false,
+      binaryPath: null,
+      stateDir: null,
+      version: null,
+    }
+    useAtomicAgentStore.setState({ status: fallback })
+    return fallback
+  }
+}
+
+function getStoredAtomicSessionId(threadId: string): string | undefined {
+  const thread = useThreads.getState().threads[threadId]
+  const agentMeta = thread?.metadata?.agent as
+    | { atomicSessionId?: unknown }
+    | undefined
+  return typeof agentMeta?.atomicSessionId === 'string' &&
+    agentMeta.atomicSessionId
+    ? agentMeta.atomicSessionId
+    : undefined
+}
+
+function persistAtomicSessionId(threadId: string, sessionId: string) {
+  const threadsState = useThreads.getState()
+  const thread = threadsState.threads[threadId]
+  if (!thread) return
+  const current = getStoredAtomicSessionId(threadId)
+  if (current === sessionId) return
+
+  threadsState.updateThread(threadId, {
+    metadata: {
+      ...thread.metadata,
+      agent: {
+        cwd: thread.metadata?.agent?.cwd ?? '',
+        ...(thread.metadata?.agent ?? {}),
+        atomicSessionId: sessionId,
+      },
+    },
+  })
+}
+
+async function persistUiMessageToThread(threadId: string, message: UIMessage) {
+  try {
+    const content = extractContentPartsFromUIMessage(message)
+    if (content.length === 0) return
+    const threadMessage: ThreadMessage = {
+      id: message.id,
+      object: 'thread.message',
+      thread_id: threadId,
+      role:
+        message.role === 'user'
+          ? ChatCompletionRole.User
+          : ChatCompletionRole.Assistant,
+      status: MessageStatus.Ready,
+      created_at: Date.now(),
+      completed_at: Date.now(),
+      content,
+    }
+    await getServiceHub().messages().createMessage(threadMessage)
+  } catch (err) {
+    console.warn('[atomic-agent] failed to persist message to thread store:', err)
+  }
+}
+
+export async function connectAtomicAgentThread(threadId: string): Promise<void> {
+  useAtomicAgentStore.setState({ activeThreadId: threadId })
+  const status = await refreshAtomicAgentStatus()
+  const existingView = useAtomicAgentStore.getState().threads[threadId]
+  const savedSessionId =
+    existingView?.sessionId ?? getStoredAtomicSessionId(threadId)
+
+  if (savedSessionId) {
+    useAtomicAgentStore.setState((state) => ({
+      sessionToThread: { ...state.sessionToThread, [savedSessionId]: threadId },
+    }))
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      sessionId: savedSessionId,
+    }))
+  }
+
+  // Hydrate messages if this thread hasn't loaded into memory yet.
+  if (!existingView || existingView.messages.length === 0) {
+    let hydrated = false
+    if (savedSessionId && status.available) {
+      try {
+        const sessionPayload = await getAtomicAgentSession(savedSessionId)
+        const { messages, plan } = sessionPayloadToUiMessages(sessionPayload)
+        if (messages.length > 0 || plan.length > 0) {
+          updateThread(threadId, (prev) => ({
+            ...prev,
+            messages: messages.length > 0 ? messages : prev.messages,
+            plan: plan.length > 0 ? plan : prev.plan,
+          }))
+          hydrated = true
+        }
+      } catch {
+        // Fall back to Atomic Chat's persisted thread messages below.
+      }
+    }
+
+    if (!hydrated) {
+      try {
+        const stored = await getServiceHub().messages().fetchMessages(threadId)
+        if (stored && stored.length > 0) {
+          const uiMessages = convertThreadMessagesToUIMessages(stored)
+          updateThread(threadId, (prev) => ({
+            ...prev,
+            messages: uiMessages,
+          }))
+        }
+      } catch {
+        // Fresh thread with no messages yet.
+      }
+    }
+  }
+
+  if (status.available) {
+    void ensureEventsSubscribed()
+  }
+}
+
+function formatPromptWithFiles(
+  text: string,
+  files?: InitialMessageFile[]
+): string {
+  if (!files || files.length === 0) return text
+  const notes: string[] = []
+  for (const file of files) {
+    if (file.inlineContent) {
+      notes.push(`Attached file "${file.name}":\n\`\`\`\n${file.inlineContent}\n\`\`\``)
+    } else if (file.name) {
+      notes.push(`Attached file: ${file.name}`)
+    }
+  }
+  if (notes.length === 0) return text
+  return `${text}\n\n${notes.join('\n\n')}`.trim()
+}
+
+export async function syncAtomicAgentCodingMode(threadId: string) {
+  const status = useAtomicAgentStore.getState().status
+  if (!status?.available) return
+  const modes = useAgentMode.getState()
+  const approvalMode = modes.approvalModes[threadId] ?? 'manual'
+  const planMode = Boolean(modes.planModes[threadId])
+  const codingMode = mapApprovalModeToCodingMode(approvalMode, planMode)
+  const sessionId =
+    useAtomicAgentStore.getState().threads[threadId]?.sessionId ??
+    getStoredAtomicSessionId(threadId)
+  try {
+    await setAtomicAgentMode(codingMode, sessionId)
+  } catch (err) {
+    console.warn('[atomic-agent] failed to sync coding mode:', err)
+  }
+}
+
+export async function sendAtomicAgentMessage(
+  threadId: string,
+  rawText: string,
+  files?: InitialMessageFile[]
+): Promise<void> {
+  const trimmed = rawText.trim()
+  if (!trimmed && (!files || files.length === 0)) return
+
+  // If a turn is already running in this thread, steer it mid-turn!
+  const currentView = useAtomicAgentStore.getState().threads[threadId]
+  if (currentView?.streaming && currentView.sessionId) {
+    try {
+      await steerAtomicAgent(currentView.sessionId, trimmed)
+      toast.info('Sent steering note to running agent')
+      return
+    } catch (err) {
+      toast.error(
+        `Failed to steer agent: ${err instanceof Error ? err.message : String(err)}`
+      )
+      return
+    }
+  }
+
+  // Handle `/compact` shortcut cleanly
+  if (trimmed === '/compact' && currentView?.sessionId) {
+    await compactAtomicAgentThread(threadId)
+    return
+  }
+
+  const { selectedModel, selectedProvider, getProviderByName } =
+    useModelProvider.getState()
+  const provider = selectedProvider
+    ? getProviderByName(selectedProvider)
+    : undefined
+
+  if (!selectedModel || !provider || !provider.base_url) {
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      error: 'Select an Ollama or Cloud model before starting an Atomic Agent task.',
+    }))
+    return
+  }
+
+  const fullText = formatPromptWithFiles(trimmed, files)
+  const userMsg: UIMessage = {
+    id: `aa-user-${Date.now()}`,
+    role: 'user',
+    parts: [{ type: 'text', text: trimmed || '[Attachment]' }],
+    metadata: { createdAt: Date.now() },
+  }
+  const assistantId = `aa-asst-${Date.now()}`
+  const initialAssistant = createEmptyAssistantMessage(assistantId)
+
+  const syncPayload = buildSyncProviderPayload(provider, selectedModel)
+  const contextWindow = syncPayload.contextWindow ?? 0
+
+  useAtomicAgentStore.setState({ activeThreadId: threadId })
+  updateThread(threadId, (prev) => ({
+    ...prev,
+    messages: [...prev.messages, userMsg, initialAssistant],
+    streaming: true,
+    starting: true,
+    error: undefined,
+    status: 'Starting Atomic Agent…',
+    context: {
+      tokens: prev.context.tokens,
+      contextWindow: contextWindow || prev.context.contextWindow,
+    },
+  }))
+
+  void persistUiMessageToThread(threadId, userMsg)
+
+  let draft: AtomicAgentTurnDraft = {
+    assistantMessage: initialAssistant,
+    plan: useAtomicAgentStore.getState().threads[threadId]?.plan ?? [],
+    sessionId:
+      useAtomicAgentStore.getState().threads[threadId]?.sessionId ??
+      getStoredAtomicSessionId(threadId),
+    didTouchFiles: false,
+  }
+
+  try {
+    await syncAtomicAgentProvider(syncPayload)
+    await ensureEventsSubscribed()
+
+    const modes = useAgentMode.getState()
+    const approvalMode = modes.approvalModes[threadId] ?? 'manual'
+    const planMode = Boolean(modes.planModes[threadId])
+    const codingMode = mapApprovalModeToCodingMode(approvalMode, planMode)
+    await setAtomicAgentMode(codingMode, draft.sessionId)
+
+    const thread = useThreads.getState().threads[threadId]
+    const workspace = modes.workspaces[threadId]
+    const workingDir =
+      workspace?.primaryRoot?.path ||
+      (thread?.metadata?.agent as { cwd?: string } | undefined)?.cwd ||
+      undefined
+
+    const assistant = resolveAssistantForThread(threadId)
+    const projectInstructions = renderInstructions(assistant?.instructions)
+    const projectName = thread?.metadata?.project?.name
+
+    const general = useGeneralSetting.getState()
+    const reasoningEffort = general.disableReasoning
+      ? undefined
+      : general.reasoningBudget === 'low' ||
+          general.reasoningBudget === 'medium' ||
+          general.reasoningBudget === 'high'
+        ? general.reasoningBudget
+        : undefined
+
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      starting: false,
+      status: 'Thinking…',
+    }))
+
+    const result = await runAtomicAgentTurn(
+      {
+        threadId,
+        sessionId: draft.sessionId,
+        message: fullText,
+        workingDir,
+        projectInstructions,
+        projectName,
+        reasoningEffort,
+      },
+      (envelope) => {
+        draft = applyAtomicAgentTurnEvent(draft, envelope)
+        if (draft.sessionId) {
+          const sid = draft.sessionId
+          useAtomicAgentStore.setState((state) =>
+            state.sessionToThread[sid] === threadId
+              ? state
+              : {
+                  sessionToThread: {
+                    ...state.sessionToThread,
+                    [sid]: threadId,
+                  },
+                }
+          )
+          persistAtomicSessionId(threadId, sid)
+        }
+
+        const snapshot = draft
+        updateThread(threadId, (prev) => {
+          const nextMessages = prev.messages.map((m) =>
+            m.id === assistantId ? snapshot.assistantMessage : m
+          )
+          return {
+            ...prev,
+            messages: nextMessages,
+            plan: snapshot.plan,
+            status: snapshot.status,
+            error: snapshot.error ?? prev.error,
+            sessionId: snapshot.sessionId ?? prev.sessionId,
+            context: {
+              tokens: snapshot.tokens ?? prev.context.tokens,
+              contextWindow: prev.context.contextWindow,
+            },
+            fileRevision: snapshot.didTouchFiles
+              ? prev.fileRevision + 1
+              : prev.fileRevision,
+          }
+        })
+        if (draft.didTouchFiles) {
+          draft = { ...draft, didTouchFiles: false }
+        }
+      }
+    )
+
+    if (result.sessionId) {
+      persistAtomicSessionId(threadId, result.sessionId)
+      useAtomicAgentStore.setState((state) => ({
+        sessionToThread: {
+          ...state.sessionToThread,
+          [result.sessionId!]: threadId,
+        },
+      }))
+    }
+
+    if (draft.assistantMessage.parts.length > 0) {
+      void persistUiMessageToThread(threadId, draft.assistantMessage)
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg !== 'Cancelled') {
+      updateThread(threadId, (prev) => ({
+        ...prev,
+        error: msg,
+      }))
+    }
+  } finally {
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      streaming: false,
+      starting: false,
+      status: undefined,
+      approvals: [],
+    }))
+  }
+}
+
+export async function stopAtomicAgentTurn(threadId: string): Promise<void> {
+  try {
+    await cancelAtomicAgentTurn(threadId)
+  } finally {
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      streaming: false,
+      starting: false,
+      status: undefined,
+      approvals: [],
+    }))
+  }
+}
+
+export async function compactAtomicAgentThread(
+  threadId: string,
+  instructions?: string
+): Promise<void> {
+  const sessionId =
+    useAtomicAgentStore.getState().threads[threadId]?.sessionId ??
+    getStoredAtomicSessionId(threadId)
+  if (!sessionId) {
+    toast.info('Send a message first before compacting this session.')
+    return
+  }
+  updateThread(threadId, (prev) => ({
+    ...prev,
+    compacting: true,
+    status: 'Compacting conversation context…',
+  }))
+  try {
+    await compactAtomicAgent(sessionId, instructions)
+    toast.success('Compacted agent context')
+  } catch (err) {
+    toast.error(
+      `Compaction failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+  } finally {
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      compacting: false,
+      status: undefined,
+    }))
+  }
+}
+
+export async function decideAtomicAgentApproval(
+  threadId: string,
+  approvalId: string,
+  decision: 'allow-once' | 'allow-in-chat' | 'allow-always' | 'deny',
+  reason?: string
+): Promise<void> {
+  await resolveAtomicAgentApproval({ approvalId, decision, reason })
+  updateThread(threadId, (prev) => ({
+    ...prev,
+    approvals: prev.approvals.filter((a) => a.approvalId !== approvalId),
+  }))
+}
+
+export async function respondAtomicAgentQuestion(
+  threadId: string,
+  approvalId: string,
+  payload: { selected?: Array<string | number>; other?: string; skip?: boolean }
+): Promise<void> {
+  await answerAtomicAgentQuestion({ approvalId, ...payload })
+  updateThread(threadId, (prev) => ({
+    ...prev,
+    approvals: prev.approvals.filter((a) => a.approvalId !== approvalId),
+  }))
+}
+
+export async function sendAtomicAgentShellSecret(
+  threadId: string,
+  approvalId: string,
+  secret: string
+): Promise<void> {
+  await submitAtomicAgentShellSecret({ approvalId, secret })
+  updateThread(threadId, (prev) => ({
+    ...prev,
+    approvals: prev.approvals.filter((a) => a.approvalId !== approvalId),
+  }))
+}
+
+export function clearAtomicAgentError(threadId: string) {
+  updateThread(threadId, (prev) => ({ ...prev, error: undefined }))
+}
+
+export function recordAtomicAgentError(threadId: string, err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err)
+  updateThread(threadId, (prev) => ({ ...prev, error: msg }))
+}

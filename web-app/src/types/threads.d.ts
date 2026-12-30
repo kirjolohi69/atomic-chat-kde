@@ -58,7 +58,7 @@ type Thread = {
     }[]
     agentAssistantOverride?: boolean
     kind?: string
-    agent?: { cwd: string; sessionFile?: string }
+    agent?: { cwd: string; sessionFile?: string; atomicSessionId?: string }
     project?: {
       id: string
       name: string

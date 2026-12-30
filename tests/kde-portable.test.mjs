@@ -42,6 +42,9 @@ function makeFakeRepo() {
     recursive: true,
   })
   mkdirSync(join(root, 'src-tauri/resources/pi'), { recursive: true })
+  mkdirSync(join(root, 'src-tauri/resources/atomic-agent/vendor'), {
+    recursive: true,
+  })
   mkdirSync(join(root, 'src-tauri/licenses'), { recursive: true })
   mkdirSync(join(root, 'src-tauri/icons'), { recursive: true })
   mkdirSync(join(root, 'packaging/kde'), { recursive: true })
@@ -61,6 +64,12 @@ function makeFakeRepo() {
   writeExec(join(root, 'src-tauri/resources/bin/bun'))
   writeExec(join(root, 'src-tauri/resources/bin/atomic-chat-core'))
   writeExec(join(root, 'src-tauri/resources/bin/atomic-chat-app-core'))
+  writeExec(join(root, 'src-tauri/resources/atomic-agent/atomic-agent'))
+  writeExec(join(root, 'src-tauri/resources/atomic-agent/vendor/rg'))
+  writeFileSync(
+    join(root, 'src-tauri/resources/atomic-agent/.version'),
+    'v0.12.0-linux-x64\n'
+  )
   writeFileSync(join(root, 'src-tauri/resources/bin/sqlite-vec.so'), 'so')
   writeFileSync(join(root, 'src-tauri/resources/LICENSE'), 'Apache-2.0')
   writeFileSync(
@@ -163,10 +172,17 @@ test('assembles a single-folder portable bundle and preserves profile & kde.env 
       true
     )
     assert.equal(existsSync(res.kdeEnv), true)
+    assert.equal(existsSync(join(outDir, 'atomic-agent/atomic-agent')), true)
+    assert.equal(existsSync(join(outDir, 'atomic-agent/vendor/rg')), true)
 
     // Simulate user profile data and custom kde.env edits before an in-place upgrade.
     mkdirSync(join(outDir, 'profile/data/models'), { recursive: true })
     writeFileSync(join(outDir, 'profile/data/models/test.gguf'), 'weights')
+    mkdirSync(join(outDir, 'profile/atomic-agent'), { recursive: true })
+    writeFileSync(
+      join(outDir, 'profile/atomic-agent/config.json'),
+      '{"preserved":true}\n'
+    )
     writeFileSync(res.kdeEnv, 'ATOMIC_KDE_GRAPHICS_MODE=safe\n')
 
     assemblePortableBundle({
@@ -179,6 +195,10 @@ test('assembles a single-folder portable bundle and preserves profile & kde.env 
     assert.equal(
       readFileSync(join(outDir, 'profile/data/models/test.gguf'), 'utf8'),
       'weights'
+    )
+    assert.equal(
+      readFileSync(join(outDir, 'profile/atomic-agent/config.json'), 'utf8'),
+      '{"preserved":true}\n'
     )
     assert.equal(
       readFileSync(res.kdeEnv, 'utf8'),

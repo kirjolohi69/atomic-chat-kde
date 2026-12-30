@@ -332,6 +332,21 @@ pub fn run() {
         core::http::get_local_ollama_context_length,
         core::http::stream_local_http,
         core::http::cancel_local_stream,
+        // Managed Atomic Agent daemon (sole Agent mode backend)
+        core::atomic_agent::atomic_agent_status,
+        core::atomic_agent::atomic_agent_sync_provider,
+        core::atomic_agent::atomic_agent_set_mode,
+        core::atomic_agent::atomic_agent_subscribe_events,
+        core::atomic_agent::atomic_agent_run_turn,
+        core::atomic_agent::atomic_agent_cancel_turn,
+        core::atomic_agent::atomic_agent_resolve_approval,
+        core::atomic_agent::atomic_agent_answer_question,
+        core::atomic_agent::atomic_agent_submit_shell_secret,
+        core::atomic_agent::atomic_agent_steer,
+        core::atomic_agent::atomic_agent_compact,
+        core::atomic_agent::atomic_agent_get_session,
+        core::atomic_agent::atomic_agent_restore_file,
+        core::atomic_agent::atomic_agent_stop,
         // HTML artifact preview (served via the artifact:// protocol)
         core::artifact::set_artifact_html,
         core::artifact::clear_artifact_html,
@@ -540,6 +555,20 @@ pub fn run() {
         core::http::get_local_ollama_context_length,
         core::http::stream_local_http,
         core::http::cancel_local_stream,
+        core::atomic_agent::atomic_agent_status,
+        core::atomic_agent::atomic_agent_sync_provider,
+        core::atomic_agent::atomic_agent_set_mode,
+        core::atomic_agent::atomic_agent_subscribe_events,
+        core::atomic_agent::atomic_agent_run_turn,
+        core::atomic_agent::atomic_agent_cancel_turn,
+        core::atomic_agent::atomic_agent_resolve_approval,
+        core::atomic_agent::atomic_agent_answer_question,
+        core::atomic_agent::atomic_agent_submit_shell_secret,
+        core::atomic_agent::atomic_agent_steer,
+        core::atomic_agent::atomic_agent_compact,
+        core::atomic_agent::atomic_agent_get_session,
+        core::atomic_agent::atomic_agent_restore_file,
+        core::atomic_agent::atomic_agent_stop,
         // HTML artifact preview (served via the artifact:// protocol)
         core::artifact::set_artifact_html,
         core::artifact::clear_artifact_html,
@@ -577,6 +606,7 @@ pub fn run() {
     let app_builder = app_builder.manage(core::pi_agent::PiAgentState::default());
     let app = app_builder
         // The last TensorRT-LLM models root the core named (outside the data folder on Windows).
+        .manage(core::atomic_agent::AtomicAgentState::default())
         .manage(core::filesystem::model_roots::CoreModelRoot::default())
         .manage(core::chat_exec::ChatExecState::default())
         .manage(core::account::AccountState::default())

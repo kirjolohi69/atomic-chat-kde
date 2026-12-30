@@ -358,9 +358,10 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   yarn build:core
   yarn build:extensions
 
-  echo "==> Downloading bundled sidecars and atomic-chat-core..."
+  echo "==> Downloading bundled sidecars, atomic-chat-core, and atomic-agent..."
   yarn download:bin
   yarn download:core
+  node scripts/download-atomic-agent.mjs
 
   echo "==> Generating icons & copying Tauri assets..."
   yarn build:icon

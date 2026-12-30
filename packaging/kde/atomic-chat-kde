@@ -39,6 +39,13 @@ print_diagnostics() {
   echo "Binary             : $BIN ($([ -x "$BIN" ] && echo executable || echo MISSING))"
   echo "kde.env            : $([ -f "$SCRIPT_DIR/kde.env" ] && echo present || echo absent)"
   echo "Profile dir        : $SCRIPT_DIR/profile"
+  local agent_bin="$SCRIPT_DIR/atomic-agent/atomic-agent"
+  local agent_ver=""
+  if [ -f "$SCRIPT_DIR/atomic-agent/.version" ]; then
+    agent_ver=" ($(tr -d '\r\n' < "$SCRIPT_DIR/atomic-agent/.version"))"
+  fi
+  echo "Atomic Agent       : $agent_bin ($([ -x "$agent_bin" ] && echo "executable${agent_ver}" || echo MISSING))"
+  echo "Atomic Agent state : $SCRIPT_DIR/profile/atomic-agent"
   echo ""
   echo "Session / Desktop:"
   echo "  XDG_CURRENT_DESKTOP = ${XDG_CURRENT_DESKTOP:-<unset>}"
@@ -161,4 +168,5 @@ if [ ! -x "$BIN" ]; then
 fi
 
 export ATOMIC_CHAT_PORTABLE_ROOT="$SCRIPT_DIR"
+export ATOMIC_AGENT_STATE_DIR="$SCRIPT_DIR/profile/atomic-agent"
 exec "$BIN" "${APP_ARGS[@]}"

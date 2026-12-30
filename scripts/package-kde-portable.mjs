@@ -135,9 +135,11 @@ export function assemblePortableBundle({
   const destBin = join(dest, 'bin')
   const destLib = join(dest, 'lib')
   const destShare = join(dest, 'share')
+  const destAtomicAgent = join(dest, 'atomic-agent')
   rmSync(destBin, { recursive: true, force: true })
   rmSync(destLib, { recursive: true, force: true })
   rmSync(destShare, { recursive: true, force: true })
+  rmSync(destAtomicAgent, { recursive: true, force: true })
 
   const destProductLib = join(destLib, PRODUCT_NAME)
   const destRes = join(destProductLib, 'resources')
@@ -214,6 +216,17 @@ export function assemblePortableBundle({
     const src = join(resourcesSrc, relDir)
     if (existsSync(src)) {
       copyTree(src, join(destRes, relDir))
+    }
+  }
+
+  // 5b. Bundled Atomic Agent (standalone Linux release tree under `<dest>/atomic-agent/`)
+  const atomicAgentSrc = join(resourcesSrc, 'atomic-agent')
+  if (existsSync(join(atomicAgentSrc, 'atomic-agent'))) {
+    copyTree(atomicAgentSrc, destAtomicAgent)
+    chmodSync(join(destAtomicAgent, 'atomic-agent'), 0o755)
+    const vendorRg = join(destAtomicAgent, 'vendor/rg')
+    if (existsSync(vendorRg)) {
+      chmodSync(vendorRg, 0o755)
     }
   }
 

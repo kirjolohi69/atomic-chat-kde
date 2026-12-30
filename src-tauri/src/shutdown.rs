@@ -30,8 +30,10 @@ pub async fn cleanup<R: Runtime>(app: &AppHandle<R>) {
         .get_or_init(|| async {
             #[cfg(desktop)]
             {
-                use crate::core::{atomic_core, pi_agent};
+                use crate::core::{atomic_agent, atomic_core, pi_agent};
 
+                log::info!("Stopping Atomic Agent daemon before exit");
+                atomic_agent::kill_daemon(&app.state::<atomic_agent::AtomicAgentState>()).await;
                 log::info!("Stopping pi sessions before exit");
                 pi_agent::kill_all(&app.state::<pi_agent::PiAgentState>()).await;
                 log::info!("Stopping app-owned core before exit");

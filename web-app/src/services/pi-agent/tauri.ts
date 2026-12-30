@@ -57,8 +57,19 @@ export const replyPi = (
     threadId,
     response: { type: 'extension_ui_response', id, ...result },
   })
-export const piStatus = () =>
-  invoke<{ available: boolean; version: string }>('pi_agent_status')
+export const piStatus = async (): Promise<{
+  available: boolean
+  version: string
+}> => {
+  const status = await invoke<{
+    available: boolean
+    version: string | null
+  }>('atomic_agent_status')
+  return {
+    available: Boolean(status?.available),
+    version: status?.version ?? 'atomic-agent',
+  }
+}
 
 export function splashAgentCapabilities(modelId: string) {
   return invoke<{

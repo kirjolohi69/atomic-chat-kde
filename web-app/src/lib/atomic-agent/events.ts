@@ -1,0 +1,465 @@
+import type { UIMessage } from 'ai'
+import type {
+  AtomicAgentCodingMode,
+  AtomicAgentStreamEnvelope,
+  AtomicAgentSyncProviderRequest,
+} from '@/services/atomic-agent/tauri'
+
+export type AtomicAgentPlanItem = {
+  step: string
+  status: 'pending' | 'in_progress' | 'completed' | 'cancelled'
+}
+
+export type AtomicAgentQuestionOption = {
+  label: string
+  description?: string
+}
+
+export type AtomicAgentUserQuestion = {
+  question: string
+  header?: string
+  multiSelect?: boolean
+  allowOther?: boolean
+  options?: AtomicAgentQuestionOption[]
+}
+
+export type AtomicAgentApprovalRequest = {
+  approvalId: string
+  sessionId?: string
+  tool: string
+  category: string
+  reason: string
+  preview?: string
+  affectedResources?: string[]
+  commandShape?: string
+  riskLevel?: string
+  riskNote?: string
+  riskReason?: string
+  egress?: {
+    kind?: string
+    host?: string
+    direction?: string
+    label?: string
+  }
+  canAlways?: boolean
+  alwaysLabel?: string
+  canShape?: boolean
+  question?: AtomicAgentUserQuestion
+  secretPrompt?: {
+    prompt?: string
+    command?: string
+  }
+}
+
+export type AtomicAgentTurnDraft = {
+  assistantMessage: UIMessage
+  plan: AtomicAgentPlanItem[]
+  status?: string
+  error?: string
+  sessionId?: string
+  tokens?: number
+  didTouchFiles: boolean
+}
+
+export function mapApprovalModeToCodingMode(
+  approvalMode: 'manual' | 'skip' | 'auto' | 'full' | undefined,
+  planMode: boolean
+): AtomicAgentCodingMode {
+  if (planMode) return 'plan'
+  if (approvalMode === 'skip' || approvalMode === 'full') return 'bypass'
+  if (approvalMode === 'auto') return 'auto'
+  return 'default'
+}
+
+export function buildSyncProviderPayload(
+  provider: ModelProvider,
+  model: Model
+): AtomicAgentSyncProviderRequest {
+  const customHeaders: Record<string, string> = {}
+  for (const header of provider.custom_header ?? []) {
+    if (header.header && header.value) {
+      customHeaders[header.header] = header.value
+    }
+  }
+  const caps = model.capabilities ?? []
+  const ctxSetting = Number(model.settings?.ctx_len?.controller_props?.value)
+  const contextWindow =
+    Number.isFinite(ctxSetting) && ctxSetting > 0
+      ? ctxSetting
+      : typeof model.contextLength === 'number' &&
+          Number.isFinite(model.contextLength) &&
+          model.contextLength > 0
+        ? model.contextLength
+        : undefined
+
+  return {
+    providerId: provider.provider,
+    baseUrl: provider.base_url ?? '',
+    apiKey: provider.api_key ?? null,
+    model: model.id,
+    ...(contextWindow ? { contextWindow } : {}),
+    supportsVision: caps.includes('vision'),
+    supportsTools: true,
+    ...(Object.keys(customHeaders).length > 0 ? { customHeaders } : {}),
+  }
+}
+
+export function createEmptyAssistantMessage(id: string): UIMessage {
+  return {
+    id,
+    role: 'assistant',
+    parts: [],
+    metadata: { createdAt: Date.now() },
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+function isFileMutatingTool(tool: string): boolean {
+  const lower = tool.toLowerCase()
+  return (
+    lower.includes('fs.') ||
+    lower.includes('file') ||
+    lower.includes('write') ||
+    lower.includes('edit') ||
+    lower.includes('patch') ||
+    lower.includes('move') ||
+    lower.includes('shell')
+  )
+}
+
+/**
+ * Pure reducer that applies one SSE frame from `atomic-agent serve` onto the
+ * in-flight turn draft.
+ */
+export function applyAtomicAgentTurnEvent(
+  draft: AtomicAgentTurnDraft,
+  envelope: AtomicAgentStreamEnvelope
+): AtomicAgentTurnDraft {
+  const data = asRecord(envelope.data)
+  const parts = [...draft.assistantMessage.parts]
+  let plan = draft.plan
+  let status = draft.status
+  let error = draft.error
+  let sessionId = draft.sessionId
+  let tokens = draft.tokens
+  let didTouchFiles = draft.didTouchFiles
+
+  if (data && typeof data.session_id === 'string' && data.session_id) {
+    sessionId = data.session_id
+  }
+
+  switch (envelope.event) {
+    case 'session_id':
+      break
+
+    case 'chunk': {
+      const choices = Array.isArray(data?.choices) ? data.choices : []
+      const first = asRecord(choices[0])
+      const delta = asRecord(first?.delta)
+      const content = typeof delta?.content === 'string' ? delta.content : ''
+      if (content) {
+        status = undefined
+        const last = parts.at(-1)
+        if (last && last.type === 'text') {
+          parts[parts.length - 1] = {
+            ...last,
+            text: last.text + content,
+          }
+        } else {
+          parts.push({ type: 'text', text: content })
+        }
+      }
+      const usage = asRecord(data?.usage)
+      const total = Number(usage?.total_tokens ?? usage?.prompt_tokens)
+      if (Number.isFinite(total) && total > 0) {
+        tokens = total
+      }
+      break
+    }
+
+    case 'reply_polished': {
+      const polished = typeof data?.text === 'string' ? data.text : ''
+      if (polished) {
+        let replaced = false
+        for (let i = parts.length - 1; i >= 0; i--) {
+          if (parts[i].type === 'text') {
+            parts[i] = { type: 'text', text: polished }
+            replaced = true
+            break
+          }
+        }
+        if (!replaced) {
+          parts.push({ type: 'text', text: polished })
+        }
+      }
+      break
+    }
+
+    case 'reasoning_progress': {
+      const text = typeof data?.text === 'string' ? data.text : ''
+      if (text) {
+        const last = parts.at(-1)
+        if (last && last.type === 'reasoning') {
+          parts[parts.length - 1] = {
+            ...last,
+            text: last.text + text,
+          }
+        } else {
+          parts.push({ type: 'reasoning', text })
+        }
+      }
+      break
+    }
+
+    case 'progress_note': {
+      const text = typeof data?.text === 'string' ? data.text.trim() : ''
+      if (text) status = text
+      break
+    }
+
+    case 'turn_phase': {
+      const label =
+        typeof data?.label === 'string'
+          ? data.label
+          : typeof data?.phase === 'string'
+            ? data.phase
+            : undefined
+      if (label) status = label
+      break
+    }
+
+    case 'plan_updated': {
+      const planObj = asRecord(data?.plan)
+      const rawItems = Array.isArray(planObj?.items) ? planObj.items : []
+      plan = rawItems
+        .map((item) => {
+          const rec = asRecord(item)
+          const step = typeof rec?.step === 'string' ? rec.step : ''
+          const rawStatus = typeof rec?.status === 'string' ? rec.status : 'pending'
+          const normalizedStatus: AtomicAgentPlanItem['status'] =
+            rawStatus === 'completed' ||
+            rawStatus === 'done'
+              ? 'completed'
+              : rawStatus === 'in_progress' || rawStatus === 'running'
+                ? 'in_progress'
+                : rawStatus === 'cancelled' || rawStatus === 'skipped'
+                  ? 'cancelled'
+                  : 'pending'
+          return { step, status: normalizedStatus }
+        })
+        .filter((item) => item.step.length > 0)
+      break
+    }
+
+    case 'tool_progress': {
+      const toolName = typeof data?.tool === 'string' ? data.tool : 'tool'
+      const callId =
+        typeof data?.call_id === 'string' && data.call_id
+          ? data.call_id
+          : `call-${parts.length}`
+      const line = typeof data?.line === 'string' ? data.line : undefined
+      const label = typeof data?.label === 'string' ? data.label : undefined
+      if (line) status = line
+      const input: Record<string, unknown> = {}
+      if (line) input.description = line
+      if (label) input.args = label
+
+      const existingIdx = parts.findIndex(
+        (part) =>
+          part.type === 'dynamic-tool' &&
+          'toolCallId' in part &&
+          part.toolCallId === callId
+      )
+      const toolPart = {
+        type: 'dynamic-tool' as const,
+        toolName,
+        toolCallId: callId,
+        state: 'input-available' as const,
+        input,
+      }
+      if (existingIdx >= 0) {
+        parts[existingIdx] = toolPart
+      } else {
+        parts.push(toolPart)
+      }
+      break
+    }
+
+    case 'tool_update': {
+      const line =
+        typeof data?.message === 'string'
+          ? data.message
+          : typeof data?.line === 'string'
+            ? data.line
+            : undefined
+      if (line) status = line
+      break
+    }
+
+    case 'tool_result': {
+      const toolName = typeof data?.tool === 'string' ? data.tool : 'tool'
+      const callId =
+        typeof data?.call_id === 'string' && data.call_id
+          ? data.call_id
+          : `call-${parts.length}`
+      const resultStatus = typeof data?.status === 'string' ? data.status : 'ok'
+      const summary = typeof data?.summary === 'string' ? data.summary : ''
+      const line = typeof data?.line === 'string' ? data.line : ''
+      const failed = resultStatus !== 'ok'
+      if (isFileMutatingTool(toolName)) {
+        didTouchFiles = true
+      }
+      status = undefined
+
+      const existingIdx = parts.findIndex(
+        (part) =>
+          part.type === 'dynamic-tool' &&
+          'toolCallId' in part &&
+          part.toolCallId === callId
+      )
+      const existingInput =
+        existingIdx >= 0 &&
+        parts[existingIdx].type === 'dynamic-tool' &&
+        'input' in parts[existingIdx]
+          ? parts[existingIdx].input
+          : line
+            ? { description: line }
+            : {}
+
+      const updatedPart = failed
+        ? {
+            type: 'dynamic-tool' as const,
+            toolName,
+            toolCallId: callId,
+            state: 'output-error' as const,
+            input: existingInput,
+            errorText: summary || line || `Tool ${resultStatus}`,
+          }
+        : {
+            type: 'dynamic-tool' as const,
+            toolName,
+            toolCallId: callId,
+            state: 'output-available' as const,
+            input: existingInput,
+            output: summary || line || 'Done',
+          }
+
+      if (existingIdx >= 0) {
+        parts[existingIdx] = updatedPart
+      } else {
+        parts.push(updatedPart)
+      }
+      break
+    }
+
+    case 'usage': {
+      const usage = asRecord(data?.usage)
+      const total = Number(usage?.total_tokens ?? usage?.prompt_tokens)
+      if (Number.isFinite(total) && total > 0) {
+        tokens = total
+      }
+      break
+    }
+
+    case 'error': {
+      const errObj = asRecord(data?.error)
+      const msg =
+        (typeof errObj?.message === 'string' && errObj.message) ||
+        (typeof data?.message === 'string' && data.message) ||
+        (typeof envelope.data === 'string' && envelope.data) ||
+        'Atomic Agent encountered an error'
+      error = msg
+      status = undefined
+      break
+    }
+
+    case 'done': {
+      status = undefined
+      break
+    }
+  }
+
+  return {
+    assistantMessage: {
+      ...draft.assistantMessage,
+      parts,
+    },
+    plan,
+    status,
+    error,
+    sessionId,
+    tokens,
+    didTouchFiles,
+  }
+}
+
+/**
+ * Parse a `GET /api/sessions/{id}` payload into `UIMessage[]` when reopening a
+ * saved Atomic Agent thread.
+ */
+export function sessionPayloadToUiMessages(
+  payload: Record<string, unknown>
+): { messages: UIMessage[]; plan: AtomicAgentPlanItem[] } {
+  const session = asRecord(payload.session) ?? payload
+  const rawMessages = Array.isArray(session.messages)
+    ? session.messages
+    : Array.isArray(payload.messages)
+      ? payload.messages
+      : []
+
+  const messages: UIMessage[] = []
+  rawMessages.forEach((raw, index) => {
+    const rec = asRecord(raw)
+    if (!rec) return
+    const role = rec.role
+    if (role !== 'user' && role !== 'assistant') return
+    const content =
+      typeof rec.content === 'string'
+        ? rec.content
+        : typeof rec.text === 'string'
+          ? rec.text
+          : ''
+    if (!content.trim()) return
+    const id =
+      typeof rec.id === 'string' && rec.id ? rec.id : `aa-msg-${index}`
+    messages.push({
+      id,
+      role,
+      parts: [{ type: 'text', text: content }],
+      metadata: {
+        createdAt:
+          typeof rec.timestamp === 'number'
+            ? rec.timestamp
+            : typeof rec.createdAt === 'number'
+              ? rec.createdAt
+              : index,
+      },
+    })
+  })
+
+  const planObj = asRecord(session.plan)
+  const rawPlanItems = Array.isArray(planObj?.items) ? planObj.items : []
+  const plan: AtomicAgentPlanItem[] = rawPlanItems
+    .map((item) => {
+      const rec = asRecord(item)
+      const step = typeof rec?.step === 'string' ? rec.step : ''
+      const rawStatus = typeof rec?.status === 'string' ? rec.status : 'pending'
+      const normalizedStatus: AtomicAgentPlanItem['status'] =
+        rawStatus === 'completed' || rawStatus === 'done'
+          ? 'completed'
+          : rawStatus === 'in_progress' || rawStatus === 'running'
+            ? 'in_progress'
+            : rawStatus === 'cancelled' || rawStatus === 'skipped'
+              ? 'cancelled'
+              : 'pending'
+      return { step, status: normalizedStatus }
+    })
+    .filter((item) => item.step.length > 0)
+
+  return { messages, plan }
+}

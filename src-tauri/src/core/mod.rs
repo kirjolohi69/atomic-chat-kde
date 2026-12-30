@@ -5,6 +5,7 @@ pub mod pi_agent;
 pub mod scheduled_tasks;
 pub mod app;
 pub mod artifact;
+pub mod atomic_agent;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod atomic_core;
 #[cfg(any(target_os = "android", target_os = "ios"))]
