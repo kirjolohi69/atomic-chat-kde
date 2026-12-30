@@ -176,6 +176,7 @@ import {
 } from '@/containers/chatInput/ComposerConnectorMention'
 import { useComposerConnectorMention } from '@/containers/chatInput/useComposerConnectorMention'
 import VoiceInputToggle from '@/containers/VoiceInputToggle'
+import ImpersonateButton from '@/containers/chatInput/ImpersonateButton'
 import VoiceRecordingBar from '@/containers/chatInput/VoiceRecordingBar'
 import { useVoiceInput } from '@/hooks/useVoiceInput'
 import {
@@ -410,6 +411,11 @@ const ChatInput = memo(function ChatInput({
     (value: string) => usePrompt.getState().setDraft(composerThreadKey, value),
     [composerThreadKey]
   )
+  const handleImpersonationComplete = useCallback(() => {
+    if (!IS_ANDROID && !IS_IOS) {
+      textareaRef.current?.focus()
+    }
+  }, [])
   const bindDraft = usePrompt((state) => state.bindDraft)
   useLayoutEffect(() => {
     bindDraft(composerThreadKey)
@@ -3481,6 +3487,17 @@ const ChatInput = memo(function ChatInput({
   )
   const sendActions = (
     <>
+      {mode !== 'agent' && (
+        <ImpersonateButton
+          threadKey={composerThreadKey}
+          threadId={threadId ?? currentThreadId}
+          projectId={projectId}
+          disabled={isStreaming}
+          className={COMPOSER_ICON_ACTION}
+          onComplete={handleImpersonationComplete}
+        />
+      )}
+
       {/* Beside Send, which is where users expect a microphone.
           Note this cluster has no streaming guard of its own (the
           left one does), so the disable is passed explicitly — and

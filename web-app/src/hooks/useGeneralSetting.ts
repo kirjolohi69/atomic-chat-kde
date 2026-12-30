@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { localStorageKey } from '@/constants/localStorage'
 import { ExtensionManager } from '@/lib/extension'
 import { hadLegacyPerThreadAgentMode } from '@/lib/legacy-agent-mode'
+import { DEFAULT_USER_IMPERSONATION_PROMPT } from '@/lib/user-impersonation'
 /**
  * Thinking effort scale shared by the chat-input pill and Settings → General.
  * `max` means the model's own strongest effort value, or no thinking-token cap
@@ -42,6 +43,8 @@ type GeneralSettingState = {
   huggingfaceToken?: string
   scanLocalModels: boolean
   localScanFolders: string[]
+  /** Prompt sent when generating a SillyTavern-style impersonated user reply. */
+  userImpersonationPrompt: string
   // Drives the "New" pill on the Integrations nav item — cleared on first visit.
   integrationsBadgeSeen: boolean
   markIntegrationsBadgeSeen: () => void
@@ -69,6 +72,8 @@ type GeneralSettingState = {
   setScanLocalModels: (value: boolean) => void
   addLocalScanFolder: (folder: string) => void
   removeLocalScanFolder: (folder: string) => void
+  setUserImpersonationPrompt: (prompt: string) => void
+  resetUserImpersonationPrompt: () => void
 }
 
 export const useGeneralSetting = create<GeneralSettingState>()(
@@ -85,6 +90,7 @@ export const useGeneralSetting = create<GeneralSettingState>()(
       huggingfaceToken: undefined,
       scanLocalModels: true,
       localScanFolders: [],
+      userImpersonationPrompt: DEFAULT_USER_IMPERSONATION_PROMPT,
       integrationsBadgeSeen: false,
       markIntegrationsBadgeSeen: () =>
         set((state) =>
@@ -125,6 +131,10 @@ export const useGeneralSetting = create<GeneralSettingState>()(
         set((state) => ({
           localScanFolders: state.localScanFolders.filter((f) => f !== folder),
         })),
+      setUserImpersonationPrompt: (prompt) =>
+        set({ userImpersonationPrompt: prompt }),
+      resetUserImpersonationPrompt: () =>
+        set({ userImpersonationPrompt: DEFAULT_USER_IMPERSONATION_PROMPT }),
       setHuggingfaceToken: (token) => {
         set({ huggingfaceToken: token })
         ExtensionManager.getInstance()

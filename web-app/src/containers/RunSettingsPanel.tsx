@@ -40,6 +40,8 @@ import {
   RUN_SETTINGS_SAMPLING_KEYS,
   withDefaultSampling,
 } from '@/lib/sampling-defaults'
+import { useGeneralSetting } from '@/hooks/useGeneralSetting'
+import { DEFAULT_USER_IMPERSONATION_PROMPT } from '@/lib/user-impersonation'
 import { cn } from '@/lib/utils'
 import { isLocalEngineProvider } from '@/lib/cloud-providers'
 import { toast } from 'sonner'
@@ -119,6 +121,17 @@ export function RunSettingsPanel({
   } = useEffectiveAssistant()
   const addAssistant = useAssistant((state) => state.addAssistant)
   const updateAssistant = useAssistant((state) => state.updateAssistant)
+  const userImpersonationPrompt = useGeneralSetting(
+    (state) => state.userImpersonationPrompt
+  )
+  const setUserImpersonationPrompt = useGeneralSetting(
+    (state) => state.setUserImpersonationPrompt
+  )
+  const resetUserImpersonationPrompt = useGeneralSetting(
+    (state) => state.resetUserImpersonationPrompt
+  )
+  const isCustomImpersonationPrompt =
+    userImpersonationPrompt !== DEFAULT_USER_IMPERSONATION_PROMPT
   const context = useModelContextLength()
   const showContext = context.available && !!context.contextSetting
   const chatActive = useChatSessions(
@@ -401,6 +414,39 @@ export function RunSettingsPanel({
               />
               <p className="text-xs leading-normal text-muted-foreground">
                 {t('assistants:instructionsDateHint')}
+              </p>
+            </Section>
+
+            <Section
+              title="User impersonation"
+              defaultOpen={false}
+              action={
+                isCustomImpersonationPrompt ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetUserImpersonationPrompt}
+                    className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset
+                  </Button>
+                ) : undefined
+              }
+            >
+              <Textarea
+                aria-label="User impersonation prompt"
+                id="run-settings-user-impersonation-prompt"
+                value={userImpersonationPrompt}
+                onChange={(event) =>
+                  setUserImpersonationPrompt(event.target.value)
+                }
+                placeholder={DEFAULT_USER_IMPERSONATION_PROMPT}
+                className="assistant-settings-field max-h-48 min-h-20 resize-none border-secondary bg-secondary/30 px-2.5 py-1.5 text-xs md:text-xs"
+              />
+              <p className="mt-1.5 text-xs leading-normal text-muted-foreground">
+                Used by the Impersonate button in chat to draft your next reply.
               </p>
             </Section>
           </section>

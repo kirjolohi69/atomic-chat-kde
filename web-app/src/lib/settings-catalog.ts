@@ -112,7 +112,8 @@ const categories: SettingsEntry[] = [
     label: 'common:settingsWindow.chat',
     Icon: MessageCircleMore,
     group: 'conversation',
-    aliases: 'assistant profile prompt instruction thinking reasoning spelling',
+    aliases:
+      'assistant profile prompt instruction thinking reasoning spelling impersonate impersonation',
     settings: [
       'settings:others.spellCheck',
       'settings:general.thinkingEffort',

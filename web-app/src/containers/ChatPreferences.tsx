@@ -1,12 +1,14 @@
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { Card, CardItem } from '@/containers/Card'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   useGeneralSetting,
   type ReasoningBudgetLevel,
 } from '@/hooks/useGeneralSetting'
-import { ChevronsUpDown } from '@/components/icons/lucide'
+import { DEFAULT_USER_IMPERSONATION_PROMPT } from '@/lib/user-impersonation'
+import { ChevronsUpDown, RotateCcw } from '@/components/icons/lucide'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,8 +35,13 @@ export function ChatPreferences() {
     setReasoningBudget,
     disableReasoning,
     setDisableReasoning,
+    userImpersonationPrompt,
+    setUserImpersonationPrompt,
+    resetUserImpersonationPrompt,
   } = useGeneralSetting()
   const thinkingEffort = disableReasoning ? 'off' : reasoningBudget
+  const isCustomImpersonationPrompt =
+    userImpersonationPrompt !== DEFAULT_USER_IMPERSONATION_PROMPT
   function changeThinkingEffort(value: string) {
     if (!Object.hasOwn(THINKING_EFFORT_LABELS, value)) return
     if (value !== 'off') setReasoningBudget(value as ReasoningBudgetLevel)
@@ -91,6 +98,40 @@ export function ChatPreferences() {
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
+        }
+      />
+      <CardItem
+        column
+        title="User impersonation prompt"
+        description="Instruction sent when you click the Impersonate button in chat to draft a reply from your perspective. If you already typed a partial draft, the model continues from it."
+        actions={
+          <div className="mt-2.5 space-y-2">
+            <Textarea
+              aria-label="User impersonation prompt"
+              id="settings-user-impersonation-prompt"
+              value={userImpersonationPrompt}
+              onChange={(event) =>
+                setUserImpersonationPrompt(event.target.value)
+              }
+              placeholder={DEFAULT_USER_IMPERSONATION_PROMPT}
+              rows={3}
+              className="min-h-20 resize-y text-sm"
+            />
+            {isCustomImpersonationPrompt && (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetUserImpersonationPrompt}
+                  className="h-7 gap-1.5 text-xs text-muted-foreground"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset to default
+                </Button>
+              </div>
+            )}
+          </div>
         }
       />
     </Card>
