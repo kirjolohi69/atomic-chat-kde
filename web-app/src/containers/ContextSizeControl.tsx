@@ -318,6 +318,9 @@ export function ContextSizeControl({
       totalTokens={totalTokens}
       capacityLabel={capacity ? formatTokenCount(capacity) : unknownCapacity}
       showGauge={Boolean(capacity)}
+      onOpenChange={(open) => {
+        if (open) void tokenData.calculateTokens()
+      }}
     >
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">
@@ -434,6 +437,7 @@ function ContextUsagePopover({
   totalTokens,
   capacityLabel,
   showGauge,
+  onOpenChange,
   children,
 }: {
   percentage: number
@@ -441,6 +445,7 @@ function ContextUsagePopover({
   totalTokens: number | null
   capacityLabel: string
   showGauge: boolean
+  onOpenChange?: (open: boolean) => void
   children: ReactNode
 }) {
   const isOverLimit = percentage > 100
@@ -451,7 +456,7 @@ function ContextUsagePopover({
         ? 'bg-orange-500'
         : 'bg-emerald-500'
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"

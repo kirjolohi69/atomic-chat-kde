@@ -284,6 +284,143 @@ pub async fn get_local_http(
     Ok(text)
 }
 
+fn parse_positive_u64(raw: &str) -> Option<u64> {
+    let parsed = raw.trim().parse::<u64>().ok()?;
+    if parsed > 0 {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_ollama_serve_cmdline(cmdline: &[u8]) -> bool {
+    let mut parts = cmdline
+        .split(|b| *b == 0)
+        .filter(|segment| !segment.is_empty());
+    let Some(argv0) = parts.next() else {
+        return false;
+    };
+    let bin = std::str::from_utf8(argv0).ok().unwrap_or("");
+    let exe_name = bin.rsplit('/').next().unwrap_or(bin);
+    if exe_name != "ollama" {
+        return false;
+    }
+    parts.any(|arg| arg == b"serve")
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_ollama_context_length_from_environ(environ: &[u8]) -> Option<u64> {
+    for entry in environ.split(|b| *b == 0) {
+        if let Some(rest) = entry.strip_prefix(b"OLLAMA_CONTEXT_LENGTH=") {
+            if let Ok(val) = std::str::from_utf8(rest) {
+                if let Some(parsed) = parse_positive_u64(val) {
+                    return Some(parsed);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_ollama_context_length_from_systemd_conf(contents: &str) -> Option<u64> {
+    let mut found = None;
+    for raw_line in contents.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("Environment=") else {
+            continue;
+        };
+        for token in rest.split_whitespace() {
+            let unquoted = token.trim_matches(|c| c == '"' || c == '\'');
+            if let Some(val) = unquoted.strip_prefix("OLLAMA_CONTEXT_LENGTH=") {
+                if let Some(parsed) = parse_positive_u64(val) {
+                    found = Some(parsed);
+                }
+            }
+        }
+    }
+    found
+}
+
+#[cfg(target_os = "linux")]
+fn read_systemd_ollama_context_length() -> Option<u64> {
+    let dir = std::path::Path::new("/etc/systemd/system/ollama.service.d");
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut paths: Vec<std::path::PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.extension().and_then(|s| s.to_str()) == Some("conf"))
+        .collect();
+    paths.sort();
+
+    let mut found = None;
+    for path in paths {
+        if let Ok(contents) = std::fs::read_to_string(&path) {
+            if let Some(ctx) = parse_ollama_context_length_from_systemd_conf(&contents) {
+                found = Some(ctx);
+            }
+        }
+    }
+    found
+}
+
+/// Read `OLLAMA_CONTEXT_LENGTH` from a locally running `ollama serve` process so
+/// clients can know the server's configured window even before a model is loaded
+/// into `/api/ps` (Ollama's `/api/show` and `/api/tags` always report the model's
+/// native training maximum instead of `OLLAMA_CONTEXT_LENGTH`).
+#[tauri::command]
+pub fn get_local_ollama_context_length() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut saw_readable_serve = false;
+        let mut saw_unreadable_serve = false;
+
+        if let Ok(entries) = std::fs::read_dir("/proc") {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name_str) = name.to_str() else {
+                    continue;
+                };
+                if !name_str.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let proc_dir = entry.path();
+                let Ok(cmdline) = std::fs::read(proc_dir.join("cmdline")) else {
+                    continue;
+                };
+                if !is_ollama_serve_cmdline(&cmdline) {
+                    continue;
+                }
+                match std::fs::read(proc_dir.join("environ")) {
+                    Ok(environ) => {
+                        saw_readable_serve = true;
+                        if let Some(ctx) = parse_ollama_context_length_from_environ(&environ) {
+                            return Some(ctx);
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                        saw_unreadable_serve = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+
+        if !saw_readable_serve && saw_unreadable_serve {
+            if let Some(ctx) = read_systemd_ollama_context_length() {
+                return Some(ctx);
+            }
+        }
+    }
+
+    std::env::var("OLLAMA_CONTEXT_LENGTH")
+        .ok()
+        .and_then(|v| parse_positive_u64(&v))
+}
+
 /// Streams currently waiting on or reading a local response. A local server
 /// answers as many requests as it has slots and queues the rest, so a count
 /// well above one when a stream stalls means the wait was spent behind other
@@ -871,5 +1008,50 @@ mod cancel_tests {
         let cancels = stream_cancels().lock().unwrap();
         assert!(!cancels.contains_key(&stale));
         assert!(cancels.contains_key("ato-550-fresh"));
+    }
+
+    #[test]
+    fn ollama_serve_cmdline_matches_serve_processes_only() {
+        assert!(is_ollama_serve_cmdline(b"/usr/bin/ollama\0serve\0"));
+        assert!(is_ollama_serve_cmdline(b"ollama\0serve\0--host\0127.0.0.1\0"));
+        assert!(!is_ollama_serve_cmdline(b"/usr/bin/ollama\0run\0mistral-5-nano\0"));
+        assert!(!is_ollama_serve_cmdline(b"/usr/bin/ollama\0ps\0"));
+        assert!(!is_ollama_serve_cmdline(b"/usr/bin/python3\0serve\0"));
+    }
+
+    #[test]
+    fn ollama_context_length_parses_from_proc_environ() {
+        assert_eq!(
+            parse_ollama_context_length_from_environ(
+                b"PATH=/usr/bin\0OLLAMA_CONTEXT_LENGTH=131072\0HOME=/home/user\0"
+            ),
+            Some(131_072)
+        );
+        assert_eq!(
+            parse_ollama_context_length_from_environ(b"OLLAMA_CONTEXT_LENGTH=0\0"),
+            None
+        );
+        assert_eq!(
+            parse_ollama_context_length_from_environ(b"PATH=/usr/bin\0"),
+            None
+        );
+    }
+
+    #[test]
+    fn ollama_context_length_parses_from_systemd_dropin() {
+        let conf = r#"
+[Service]
+# comment
+Environment="OLLAMA_HOST=127.0.0.1:11434" "OLLAMA_CONTEXT_LENGTH=131072"
+"#;
+        assert_eq!(
+            parse_ollama_context_length_from_systemd_conf(conf),
+            Some(131_072)
+        );
+        let unquoted = "[Service]\nEnvironment=OLLAMA_CONTEXT_LENGTH=65536\n";
+        assert_eq!(
+            parse_ollama_context_length_from_systemd_conf(unquoted),
+            Some(65_536)
+        );
     }
 }

@@ -14,8 +14,12 @@ export type OllamaShowMetadata = {
 
 export type OllamaLiveContextResult = {
   contextLength: number
-  /** `'ps'` when read from a currently loaded Ollama model (reflects `OLLAMA_CONTEXT_LENGTH`). */
-  source: 'ps' | 'show'
+  /**
+   * `'ps'` when read from a currently loaded Ollama model (ground truth),
+   * `'env'` when read from a local Ollama server's `OLLAMA_CONTEXT_LENGTH`,
+   * `'show'` when read from `/api/show` (Modelfile `num_ctx` or native max).
+   */
+  source: 'ps' | 'env' | 'show'
 }
 
 export function isOllamaProvider(providerName: string | undefined | null): boolean {
@@ -33,6 +37,23 @@ export function ollamaApiRoot(baseUrl: string | undefined | null): string | unde
   return trimmed.replace(/\/v1$/i, '')
 }
 
+export function isLocalOllamaUrl(baseUrl: string | undefined | null): boolean {
+  const root = ollamaApiRoot(baseUrl)
+  if (!root) return false
+  try {
+    const host = new URL(root).hostname.toLowerCase()
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host === '0.0.0.0'
+    )
+  } catch {
+    return false
+  }
+}
+
 function positiveInt(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
     return Math.floor(value)
@@ -40,6 +61,50 @@ function positiveInt(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const parsed = Number.parseInt(value.trim(), 10)
     if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return undefined
+}
+
+function capToModelMax(
+  value: number,
+  modelMaxContextLength?: number
+): number {
+  if (modelMaxContextLength && modelMaxContextLength > 0) {
+    return Math.min(value, modelMaxContextLength)
+  }
+  return value
+}
+
+export function resolveOllamaContextLength(args: {
+  livePsContext?: number
+  show?: OllamaShowMetadata
+  envContextLength?: number
+  fallback?: number
+}): OllamaLiveContextResult | undefined {
+  if (args.livePsContext !== undefined) {
+    return { contextLength: args.livePsContext, source: 'ps' }
+  }
+  const modelMax = args.show?.modelMaxContextLength
+  if (args.show?.parameterContextLength !== undefined) {
+    return {
+      contextLength: capToModelMax(args.show.parameterContextLength, modelMax),
+      source: 'show',
+    }
+  }
+  if (args.envContextLength !== undefined) {
+    return {
+      contextLength: capToModelMax(args.envContextLength, modelMax),
+      source: 'env',
+    }
+  }
+  if (modelMax !== undefined) {
+    return { contextLength: modelMax, source: 'show' }
+  }
+  if (args.show?.contextLength !== undefined) {
+    return { contextLength: args.show.contextLength, source: 'show' }
+  }
+  if (args.fallback !== undefined) {
+    return { contextLength: args.fallback, source: 'show' }
   }
   return undefined
 }
@@ -175,7 +240,10 @@ export function parseOllamaShow(rawText: string): OllamaShowMetadata | undefined
     caps.add(ModelCapabilities.COMPLETION)
   }
 
-  const contextLength = parameterContextLength ?? modelMaxContextLength
+  const contextLength =
+    parameterContextLength !== undefined
+      ? capToModelMax(parameterContextLength, modelMaxContextLength)
+      : modelMaxContextLength
   const capabilities =
     sawCapabilitiesField || caps.size > 0 ? Array.from(caps) : undefined
 
@@ -204,6 +272,18 @@ export function buildOllamaAuthHeaders(
     }
   }
   return headers
+}
+
+export async function fetchLocalOllamaEnvContextLength(
+  baseUrl: string | undefined
+): Promise<number | undefined> {
+  if (!isLocalOllamaUrl(baseUrl)) return undefined
+  try {
+    const value = await invoke<number | null>('get_local_ollama_context_length')
+    return positiveInt(value)
+  } catch {
+    return undefined
+  }
 }
 
 export async function fetchOllamaRunningContexts(
@@ -246,8 +326,9 @@ export async function fetchOllamaModelShow(
 
 /**
  * Enrich discovered Ollama models with native `/api/ps` (live loaded context
- * length) and `/api/show` (capabilities like vision/tools + Modelfile/trained
- * context length). Non-fatal: models always pass through even if native calls fail.
+ * length), local `OLLAMA_CONTEXT_LENGTH` when idle, and `/api/show`
+ * (capabilities like vision/tools + Modelfile/trained context length).
+ * Non-fatal: models always pass through even if native calls fail.
  */
 export async function enrichOllamaModels(
   provider: Pick<ModelProvider, 'provider' | 'base_url' | 'api_key' | 'custom_header'>,
@@ -258,8 +339,9 @@ export async function enrichOllamaModels(
     return models
   }
   const authHeaders = headers ?? buildOllamaAuthHeaders(provider)
-  const [runningContexts, showResults] = await Promise.all([
+  const [runningContexts, envContextLength, showResults] = await Promise.all([
     fetchOllamaRunningContexts(provider.base_url, authHeaders),
+    fetchLocalOllamaEnvContextLength(provider.base_url),
     Promise.allSettled(
       models.map((m) => fetchOllamaModelShow(provider.base_url, m.id, authHeaders))
     ),
@@ -269,13 +351,20 @@ export async function enrichOllamaModels(
     const showResult = showResults[index]
     const show =
       showResult && showResult.status === 'fulfilled' ? showResult.value : undefined
-    const liveCtx = lookupOllamaModelContext(runningContexts, model.id)
-    const contextLength = liveCtx ?? show?.contextLength ?? model.contextLength
+    const livePsContext = lookupOllamaModelContext(runningContexts, model.id)
+    const resolved = resolveOllamaContextLength({
+      livePsContext,
+      show,
+      envContextLength,
+      fallback: model.contextLength,
+    })
     const capabilities = show?.capabilities ?? model.capabilities
 
     return {
       ...model,
-      ...(contextLength !== undefined ? { contextLength } : {}),
+      ...(resolved?.contextLength !== undefined
+        ? { contextLength: resolved.contextLength }
+        : {}),
       ...(capabilities !== undefined ? { capabilities } : {}),
     }
   })
@@ -283,9 +372,10 @@ export async function enrichOllamaModels(
 
 /**
  * Query Ollama for a single model's active context window:
- * 1. `GET /api/ps` — exact runtime `context_length` of a currently loaded model
- *    (reflects `OLLAMA_CONTEXT_LENGTH` set when Ollama was launched).
- * 2. `POST /api/show` — Modelfile `num_ctx` or model architecture max context.
+ * 1. `GET /api/ps` — exact runtime `context_length` of a currently loaded model.
+ * 2. Modelfile `num_ctx` from `POST /api/show`.
+ * 3. Local `ollama serve` process `OLLAMA_CONTEXT_LENGTH` (capped at model max).
+ * 4. Model architecture max context from `POST /api/show`.
  */
 export async function fetchOllamaLiveContextLength(
   provider: Pick<ModelProvider, 'provider' | 'base_url' | 'api_key' | 'custom_header'> | undefined,
@@ -296,13 +386,13 @@ export async function fetchOllamaLiveContextLength(
   }
   const headers = buildOllamaAuthHeaders(provider)
   const runningContexts = await fetchOllamaRunningContexts(provider.base_url, headers)
-  const liveCtx = lookupOllamaModelContext(runningContexts, modelId)
-  if (liveCtx !== undefined) {
-    return { contextLength: liveCtx, source: 'ps' }
+  const livePsContext = lookupOllamaModelContext(runningContexts, modelId)
+  if (livePsContext !== undefined) {
+    return { contextLength: livePsContext, source: 'ps' }
   }
-  const show = await fetchOllamaModelShow(provider.base_url, modelId, headers)
-  if (show?.contextLength !== undefined) {
-    return { contextLength: show.contextLength, source: 'show' }
-  }
-  return undefined
+  const [show, envContextLength] = await Promise.all([
+    fetchOllamaModelShow(provider.base_url, modelId, headers),
+    fetchLocalOllamaEnvContextLength(provider.base_url),
+  ])
+  return resolveOllamaContextLength({ show, envContextLength })
 }

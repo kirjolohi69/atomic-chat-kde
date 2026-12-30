@@ -329,6 +329,7 @@ pub fn run() {
         // HTTP (bypasses tauri_plugin_http fetch interception)
         core::http::post_local_http,
         core::http::get_local_http,
+        core::http::get_local_ollama_context_length,
         core::http::stream_local_http,
         core::http::cancel_local_stream,
         // HTML artifact preview (served via the artifact:// protocol)
@@ -536,6 +537,7 @@ pub fn run() {
         // all on iOS/Android (#293).
         core::http::post_local_http,
         core::http::get_local_http,
+        core::http::get_local_ollama_context_length,
         core::http::stream_local_http,
         core::http::cancel_local_stream,
         // HTML artifact preview (served via the artifact:// protocol)

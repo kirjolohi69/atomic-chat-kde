@@ -1120,7 +1120,11 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
       const live = await fetchOllamaLiveContextLength(provider, modelId)
       if (live) {
         windowTokens = live.contextLength
-        if (live.source === 'ps' && model && model.contextLength !== live.contextLength) {
+        if (
+          (live.source === 'ps' || live.source === 'env') &&
+          model &&
+          model.contextLength !== live.contextLength
+        ) {
           state.updateProvider(providerId, {
             models: provider.models.map((m) =>
               m.id === modelId ? { ...m, contextLength: live.contextLength } : m

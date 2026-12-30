@@ -8,6 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 import {
   enrichOllamaModels,
   fetchOllamaLiveContextLength,
+  isLocalOllamaUrl,
   lookupOllamaModelContext,
   ollamaApiRoot,
   parseOllamaPs,
@@ -34,6 +35,14 @@ describe('ollama-metadata', () => {
     expect(ollamaApiRoot('http://localhost:11434')).toBe(
       'http://localhost:11434'
     )
+  })
+
+  it('detects localhost Ollama base URLs accurately', () => {
+    expect(isLocalOllamaUrl('http://localhost:11434/v1')).toBe(true)
+    expect(isLocalOllamaUrl('http://127.0.0.1:11434/v1')).toBe(true)
+    expect(isLocalOllamaUrl('http://[::1]:11434/v1')).toBe(true)
+    expect(isLocalOllamaUrl('http://192.168.1.50:11434/v1')).toBe(false)
+    expect(isLocalOllamaUrl('https://ollama.example.com/v1')).toBe(false)
   })
 
   it('parses live loaded context_length from /api/ps with :latest aliasing', () => {
@@ -78,7 +87,7 @@ describe('ollama-metadata', () => {
       contextLength: 131072,
     })
 
-    // Explicit Modelfile `num_ctx` overrides architecture max context.
+    // Explicit Modelfile `num_ctx` overrides architecture max context (and caps to it).
     const withParam = parseOllamaShow(
       JSON.stringify({
         capabilities: ['completion', 'tools'],
@@ -93,57 +102,118 @@ describe('ollama-metadata', () => {
     expect(withParam?.contextLength).toBe(40960)
     expect(withParam?.capabilities).toContain(ModelCapabilities.VISION)
     expect(withParam?.capabilities).toContain(ModelCapabilities.TOOLS)
+
+    const cappedParam = parseOllamaShow(
+      JSON.stringify({
+        parameters: 'num_ctx 131072',
+        model_info: { 'llama.context_length': 40960 },
+      })
+    )
+    expect(cappedParam?.contextLength).toBe(40960)
   })
 
-  it('enriches Ollama models preferring /api/ps live context over /api/show', async () => {
-    invokeMock.mockImplementation(async (cmd: string, args: { url: string; body?: string }) => {
-      if (cmd === 'get_local_http' && args.url === 'http://localhost:11434/api/ps') {
-        return JSON.stringify({
-          models: [{ name: 'qwen4:35b-a3b-q4_K_M', context_length: 49152 }],
-        })
-      }
-      if (cmd === 'post_local_http' && args.url === 'http://localhost:11434/api/show') {
-        const body = JSON.parse(args.body ?? '{}') as { model: string }
-        if (body.model === 'qwen4:35b-a3b-q4_K_M') {
+  it('enriches Ollama models preferring /api/ps live context, then local OLLAMA_CONTEXT_LENGTH, then /api/show', async () => {
+    invokeMock.mockImplementation(
+      async (cmd: string, args?: { url?: string; body?: string }) => {
+        if (cmd === 'get_local_ollama_context_length') {
+          return 131072
+        }
+        if (cmd === 'get_local_http' && args?.url === 'http://localhost:11434/api/ps') {
           return JSON.stringify({
-            capabilities: ['completion', 'vision', 'tools'],
-            model_info: { 'qwen4.context_length': 262144 },
+            models: [{ name: 'qwen4:35b-a3b-q4_K_M', context_length: 49152 }],
           })
         }
-        return JSON.stringify({
-          capabilities: ['completion', 'vision'],
-          model_info: { 'gemma4.context_length': 131072 },
-        })
+        if (cmd === 'post_local_http' && args?.url === 'http://localhost:11434/api/show') {
+          const body = JSON.parse(args.body ?? '{}') as { model: string }
+          if (body.model === 'qwen4:35b-a3b-q4_K_M') {
+            return JSON.stringify({
+              capabilities: ['completion', 'vision', 'tools'],
+              model_info: { 'qwen4.context_length': 262144 },
+            })
+          }
+          if (body.model === 'mistral-5-nano:latest') {
+            return JSON.stringify({
+              capabilities: ['completion', 'tools'],
+              model_info: { 'mistral5.context_length': 1048576 },
+            })
+          }
+          return JSON.stringify({
+            capabilities: ['completion', 'vision'],
+            model_info: { 'gemma4.context_length': 32768 },
+          })
+        }
+        throw new Error(`unexpected invoke: ${cmd} ${args?.url}`)
       }
-      throw new Error(`unexpected invoke: ${cmd} ${args.url}`)
-    })
+    )
 
     const enriched = await enrichOllamaModels(
       {
         provider: 'ollama',
         base_url: 'http://localhost:11434/v1',
       },
-      [{ id: 'qwen4:35b-a3b-q4_K_M' }, { id: 'gemma4:31b-it-qat' }]
+      [
+        { id: 'qwen4:35b-a3b-q4_K_M' },
+        { id: 'mistral-5-nano:latest' },
+        { id: 'gemma4:31b-it-qat' },
+      ]
     )
 
+    // Loaded in /api/ps -> uses live 49152
     expect(enriched[0]).toEqual({
       id: 'qwen4:35b-a3b-q4_K_M',
       contextLength: 49152,
       capabilities: ['completion', 'vision', 'tools'],
     })
+    // Idle with 1M native max -> capped by OLLAMA_CONTEXT_LENGTH=131072
     expect(enriched[1]).toEqual({
-      id: 'gemma4:31b-it-qat',
+      id: 'mistral-5-nano:latest',
       contextLength: 131072,
+      capabilities: ['completion', 'tools'],
+    })
+    // Idle with 32K native max -> capped by model max (32768 < 131072)
+    expect(enriched[2]).toEqual({
+      id: 'gemma4:31b-it-qat',
+      contextLength: 32768,
       capabilities: ['completion', 'vision'],
     })
   })
 
-  it('fetches live context from /api/ps first and falls back to /api/show when idle', async () => {
-    invokeMock.mockImplementation(async (cmd: string, args: { url: string }) => {
-      if (cmd === 'get_local_http' && args.url.endsWith('/api/ps')) {
+  it('fetches live context from /api/ps first, then Modelfile num_ctx, then local OLLAMA_CONTEXT_LENGTH, then /api/show', async () => {
+    invokeMock.mockImplementation(async (cmd: string, args?: { url?: string }) => {
+      if (cmd === 'get_local_ollama_context_length') {
+        return 131072
+      }
+      if (cmd === 'get_local_http' && args?.url?.endsWith('/api/ps')) {
         return JSON.stringify({ models: [] })
       }
-      if (cmd === 'post_local_http' && args.url.endsWith('/api/show')) {
+      if (cmd === 'post_local_http' && args?.url?.endsWith('/api/show')) {
+        return JSON.stringify({
+          model_info: { 'mistral5.context_length': 1048576 },
+        })
+      }
+      throw new Error('unexpected')
+    })
+
+    const envCapped = await fetchOllamaLiveContextLength(
+      { provider: 'ollama', base_url: 'http://localhost:11434/v1' },
+      'mistral-5-nano:latest'
+    )
+    expect(envCapped).toEqual({ contextLength: 131072, source: 'env' })
+
+    // Remote host does not read local process OLLAMA_CONTEXT_LENGTH
+    const remote = await fetchOllamaLiveContextLength(
+      { provider: 'ollama', base_url: 'http://192.168.1.50:11434/v1' },
+      'mistral-5-nano:latest'
+    )
+    expect(remote).toEqual({ contextLength: 1048576, source: 'show' })
+
+    // Explicit Modelfile num_ctx takes precedence over server OLLAMA_CONTEXT_LENGTH
+    invokeMock.mockImplementation(async (cmd: string, args?: { url?: string }) => {
+      if (cmd === 'get_local_ollama_context_length') return 131072
+      if (cmd === 'get_local_http' && args?.url?.endsWith('/api/ps')) {
+        return JSON.stringify({ models: [] })
+      }
+      if (cmd === 'post_local_http' && args?.url?.endsWith('/api/show')) {
         return JSON.stringify({
           parameters: 'num_ctx 24576',
           model_info: { 'gemma4.context_length': 131072 },
@@ -151,13 +221,13 @@ describe('ollama-metadata', () => {
       }
       throw new Error('unexpected')
     })
-
-    const idle = await fetchOllamaLiveContextLength(
+    const modelfile = await fetchOllamaLiveContextLength(
       { provider: 'ollama', base_url: 'http://localhost:11434/v1' },
       'gemma4:31b-it-qat'
     )
-    expect(idle).toEqual({ contextLength: 24576, source: 'show' })
+    expect(modelfile).toEqual({ contextLength: 24576, source: 'show' })
 
+    // Active /api/ps wins over everything
     invokeMock.mockResolvedValueOnce(
       JSON.stringify({
         models: [{ name: 'gemma4:31b-it-qat', context_length: 65536 }],

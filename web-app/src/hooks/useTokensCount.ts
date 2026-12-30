@@ -4,6 +4,7 @@ import { useServiceHub } from './useServiceHub'
 import { useModelProvider } from './useModelProvider'
 import { usePrompt } from './usePrompt'
 import { useThreads } from './useThreads'
+import { useChatSessions } from '@/stores/chat-session-store'
 import { removeReasoningContent } from '@/utils/reasoning'
 import { isLlamacppProvider } from '@/lib/utils'
 import {
@@ -283,13 +284,15 @@ export const useTokensCount = (
   const [ollamaWindowTokens, setOllamaWindowTokens] = useState<
     number | undefined
   >(undefined)
+  const isAnyChatStreaming = useChatSessions((state) =>
+    Object.values(state.sessions).some((session) => session.isStreaming)
+  )
 
-  useEffect(() => {
+  const refreshOllamaContext = useCallback(async () => {
     if (!selectedModel?.id || !isOllamaProvider(selectedProvider)) {
       setOllamaWindowTokens(undefined)
       return
     }
-    let cancelled = false
     const provider = useModelProvider
       .getState()
       .getProviderByName(selectedProvider)
@@ -298,31 +301,49 @@ export const useTokensCount = (
       return
     }
     const modelId = selectedModel.id
-    void fetchOllamaLiveContextLength(provider, modelId).then((live) => {
-      if (cancelled) return
-      if (!live) return
-      setOllamaWindowTokens(live.contextLength)
-      // When Ollama reports an active runtime window via `/api/ps` (which
-      // reflects `OLLAMA_CONTEXT_LENGTH` set at launch), sync it onto the
-      // model entry so every view and preflight check sees the live value.
-      if (live.source === 'ps') {
-        const current = useModelProvider
-          .getState()
-          .getProviderByName(selectedProvider)
-        const existing = current?.models.find((m) => m.id === modelId)
-        if (current && existing && existing.contextLength !== live.contextLength) {
-          useModelProvider.getState().updateProvider(selectedProvider, {
-            models: current.models.map((m) =>
-              m.id === modelId ? { ...m, contextLength: live.contextLength } : m
-            ),
-          })
-        }
-      }
-    })
-    return () => {
-      cancelled = true
+    const live = await fetchOllamaLiveContextLength(provider, modelId)
+    if (!live) return
+    // Guard against stale response if user switched model/provider mid-flight.
+    const latestState = useModelProvider.getState()
+    if (
+      latestState.selectedProvider !== selectedProvider ||
+      latestState.selectedModel?.id !== modelId
+    ) {
+      return
     }
-  }, [selectedProvider, selectedModel?.id, messages.length])
+    setOllamaWindowTokens(live.contextLength)
+    // When Ollama reports an active runtime window via `/api/ps` or a local
+    // server `OLLAMA_CONTEXT_LENGTH`, sync it onto the model entry so every
+    // view and preflight check sees the live value instead of the 1M GGUF max.
+    if (live.source === 'ps' || live.source === 'env') {
+      const current = latestState.getProviderByName(selectedProvider)
+      const existing = current?.models.find((m) => m.id === modelId)
+      if (current && existing && existing.contextLength !== live.contextLength) {
+        latestState.updateProvider(selectedProvider, {
+          models: current.models.map((m) =>
+            m.id === modelId ? { ...m, contextLength: live.contextLength } : m
+          ),
+        })
+      }
+    }
+  }, [selectedProvider, selectedModel?.id])
+
+  useEffect(() => {
+    void refreshOllamaContext()
+  }, [refreshOllamaContext, messages.length, isAnyChatStreaming])
+
+  // Re-probe Ollama when the user returns to the window (e.g. after restarting
+  // Ollama with a different OLLAMA_CONTEXT_LENGTH in their launcher script).
+  useEffect(() => {
+    if (!selectedModel?.id || !isOllamaProvider(selectedProvider)) return
+    const handleFocus = () => {
+      void refreshOllamaContext()
+    }
+    window.addEventListener('focus', handleFocus)
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [selectedProvider, selectedModel?.id, refreshOllamaContext])
 
   const getMaxTokens = useCallback(() => {
     const maxTokensValue =
@@ -522,14 +543,15 @@ export const useTokensCount = (
     ollamaWindowTokens,
   ])
 
-  // Manual calculation function (for click events)
+  // Manual calculation function (for click events / popover open)
   const calculateTokens = useCallback(async () => {
     // Trigger the debounced calculation immediately
     if (debounceTimeoutRef.current) {
       clearTimeout(debounceTimeoutRef.current)
     }
+    await refreshOllamaContext()
     await latestCalculationRef.current?.()
-  }, [])
+  }, [refreshOllamaContext])
 
   return {
     ...tokenData,

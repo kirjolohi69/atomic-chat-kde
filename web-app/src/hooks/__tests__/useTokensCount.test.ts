@@ -143,11 +143,12 @@ describe('useTokensCount', () => {
     ])
   })
 
-  it('counts nothing for a cloud model', async () => {
+  it('estimates tokens heuristically for a cloud model without calling local engines', async () => {
     select('openai')
     const { result } = renderHook(() => useTokensCount(history))
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    expect(result.current.tokenCount).toBe(0)
+    await waitFor(() => expect(result.current.tokenCount).toBeGreaterThan(0), {
+      timeout: 2000,
+    })
     expect(measureContext).not.toHaveBeenCalled()
     expect(getTokensCount).not.toHaveBeenCalled()
   })
