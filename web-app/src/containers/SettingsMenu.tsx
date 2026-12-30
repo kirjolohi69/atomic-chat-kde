@@ -77,12 +77,15 @@ export function SettingsNavigation() {
         {overlay && query.trim() ? (
           <SettingsResults />
         ) : (
-          groups.map((group) => (
-            <div className="settings-nav-group" key={group}>
-              <h2>{t(`common:settingsWindow.${group}Group`)}</h2>
-              {settingsCatalog
-                .filter((entry) => entry.group === group && !entry.parent)
-                .map(({ path, label, Icon }) => (
+          groups.map((group) => {
+            const entries = settingsCatalog.filter(
+              (entry) => entry.group === group && !entry.parent
+            )
+            if (entries.length === 0) return null
+            return (
+              <div className="settings-nav-group" key={group}>
+                <h2>{t(`common:settingsWindow.${group}Group`)}</h2>
+                {entries.map(({ path, label, Icon }) => (
                   <Link
                     key={path}
                     {...settingsDestination(path)}
@@ -109,8 +112,9 @@ export function SettingsNavigation() {
                     )}
                   </Link>
                 ))}
-            </div>
-          ))
+              </div>
+            )
+          })
         )}
       </nav>
     </div>

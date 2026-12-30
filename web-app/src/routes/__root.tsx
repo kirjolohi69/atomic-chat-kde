@@ -27,7 +27,6 @@ import { OnboardingRuntime } from '@/containers/onboarding/OnboardingRuntime'
 import { isOnboardingOnScreen } from '@/lib/onboarding'
 import { AnalyticProvider } from '@/providers/AnalyticProvider'
 import { useLeftPanel } from '@/hooks/useLeftPanel'
-import { useApiGitHubStarPrompt } from '@/hooks/useGitHubStarPrompt'
 import { useTrayStatusSync } from '@/hooks/useTrayStatusSync'
 import { useRemoteAccessSync } from '@/hooks/useRemoteAccessSync'
 import { useAccountRemoteSync } from '@/hooks/useAccountRemoteSync'
@@ -35,7 +34,6 @@ import { useManagedEnvironmentSync } from '@/hooks/useManagedEnvironmentSync'
 import { useStrataSync } from '@/hooks/useStrataSync'
 import { useFastFlowLmSync } from '@/hooks/useFastFlowLmSync'
 import { useEngineVersionsSync } from '@/hooks/useEngineVersionsSync'
-import { useSupportChatSync } from '@/hooks/useSupportChatSync'
 import ToolApproval from '@/containers/dialogs/ToolApproval'
 import AgentSwitchDialog from '@/containers/dialogs/AgentSwitchDialog'
 import VoiceSetupDialog from '@/containers/dialogs/VoiceSetupDialog'
@@ -45,7 +43,6 @@ import { ImageGenerationProvider } from '@/providers/ImageGenerationProvider'
 import { VideoGenerationProvider } from '@/providers/VideoGenerationProvider'
 import { TranslationProvider } from '@/i18n/TranslationContext'
 import AttachmentIngestionDialog from '@/containers/dialogs/AttachmentIngestionDialog'
-import WhatsNewDialog from '@/containers/dialogs/WhatsNewDialog'
 import { useEffect, type CSSProperties } from 'react'
 import { useSetupCompleted } from '@/hooks/useSetupCompleted'
 import GlobalError from '@/containers/GlobalError'
@@ -77,7 +74,15 @@ export const Route = createRootRoute({
 })
 
 const AppLayout = () => {
-  useApiGitHubStarPrompt()
+  const localInferenceEnabled = PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+  const mediaEnabled = PlatformFeatures[PlatformFeature.MEDIA_GENERATION]
+  const accountsEnabled = PlatformFeatures[PlatformFeature.ACCOUNTS]
+  const analyticsEnabled = PlatformFeatures[PlatformFeature.ANALYTICS]
+  const downloadsEnabled =
+    localInferenceEnabled ||
+    PlatformFeatures[PlatformFeature.MODEL_HUB] ||
+    mediaEnabled ||
+    PlatformFeatures[PlatformFeature.AUDIO_GENERATION]
   const { showOnboardingModelReminder } = useOnboardingModelReminder()
   // The first-run flow takes the whole window, without the navigation, while
   // the providers below keep running for it: downloads, analytics and the
@@ -111,11 +116,7 @@ const AppLayout = () => {
   // Asks the core about every engine's versions for the update banner and the
   // installed builds lists, again whenever an engine changes. Desktop only.
   useEngineVersionsSync()
-  // Follows the support chat's conversation with the team, so a reply raises
-  // a notification while the chat is closed. Idle until the first message.
-  useSupportChatSync()
   const isSetupCompleted = useSetupCompleted()
-  const localInferenceEnabled = PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
 
   return (
     <div className="bg-neutral-50 dark:bg-background size-full relative">
@@ -140,9 +141,9 @@ const AppLayout = () => {
         minInsetWidth={MIN_PAGE_WIDTH}
       >
         {IS_TAURI && (IS_MACOS || IS_WINDOWS || IS_LINUX) && <DesktopWindowSession />}
-        <AnalyticProvider />
+        {analyticsEnabled && <AnalyticProvider />}
         {!onOnboarding && <KeyboardShortcutsProvider />}
-        <DialogAppUpdater />
+        {!AUTO_UPDATER_DISABLED && <DialogAppUpdater />}
         {localInferenceEnabled && isSetupCompleted && <BackendUpdater />}
         {/* ATO-528/531: offers a new inference-engine build. Gated on
             the same flag as <BackendUpdater /> — an engine update is
@@ -160,7 +161,6 @@ const AppLayout = () => {
         ) : (
           <>
             {localInferenceEnabled && <SuboptimalBackendDialog />}
-            <WhatsNewDialog />
             <SettingsProvider>
               <LeftSidebar />
               <SidebarInset>
@@ -176,33 +176,16 @@ const AppLayout = () => {
 
         {/* Analytics consent popup is disabled; Settings → Privacy is still available */}
         {/* {productAnalyticPrompt && <PromptAnalytic />} */}
-        {showOnboardingModelReminder && !onOnboarding && (
+        {localInferenceEnabled && showOnboardingModelReminder && !onOnboarding && (
           <PromptOnboardingModel />
         )}
         {/* A device asking for access to this computer's models, on every
             page but Remote models. Accounts flag only. */}
-        {!onOnboarding && <RemoteRequestNotice />}
-        {/* ATO-462: mounted once at the root, not inside the sidebar or the
-            header. It used to render in one of two places depending on whether
-            the left panel was open, so a download's progress moved around the
-            screen — or vanished — as the user toggled the sidebar. This is also
-            the component that registers the download event listeners, so a
-            single mount keeps them registered exactly once. On the setup
-            screen it keeps listening but leaves the run's downloads to the
-            screen's own strip. */}
-        <DownloadManagement hidePanel={onOnboarding} />
-        {/* The first run's queue and handoff panel, on every route: its
-            downloads carry on whichever page is open. After the routes, so
-            the model it selects once a download lands wins over a startup
-            default the picker fills in at the same moment. */}
-        <OnboardingRuntime />
-        {/* Binds the image-generation store to the native plugin for the life
-            of the app: a job lives in the plugin, so the run loop and the
-            event subscription must outlive the Images page. */}
-        <ImageGenerationProvider />
-        {/* The video job store, bound once for the same reason; it reads the
-            engine and the resident model through the image store. */}
-        <VideoGenerationProvider />
+        {accountsEnabled && !onOnboarding && <RemoteRequestNotice />}
+        {downloadsEnabled && <DownloadManagement hidePanel={onOnboarding} />}
+        {localInferenceEnabled && <OnboardingRuntime />}
+        {mediaEnabled && <ImageGenerationProvider />}
+        {mediaEnabled && <VideoGenerationProvider />}
         <LeaveGenerationDialog />
       </SidebarProvider>
     </div>
@@ -216,6 +199,11 @@ const LogsLayout = () => (
 )
 
 function RootLayout() {
+  const localInferenceEnabled = PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+  const voiceEnabled = PlatformFeatures[PlatformFeature.VOICE_INPUT]
+  const mediaEnabled = PlatformFeatures[PlatformFeature.MEDIA_GENERATION]
+  const attachmentsEnabled = PlatformFeatures[PlatformFeature.FILE_ATTACHMENTS]
+
   const getInitialLayoutType = () => {
     const pathname = window.location.pathname
     return (
@@ -262,16 +250,16 @@ function RootLayout() {
             <DataProvider />
             <DeferredFirstSendProvider />
             <GlobalEventHandler />
-            <ManagedEngineOperationBar />
-            <StartupBackendCoordinator />
+            {localInferenceEnabled && <ManagedEngineOperationBar />}
+            {localInferenceEnabled && <StartupBackendCoordinator />}
             {IS_LOGS_ROUTE ? <LogsLayout /> : <AppLayout />}
           </ExtensionProvider>
           {/* <TanStackRouterDevtools position="bottom-right" /> */}
           <ToolApproval />
           <AgentSwitchDialog />
-          <VoiceSetupDialog />
-          <ImageSetupDialog />
-          <AttachmentIngestionDialog />
+          {voiceEnabled && <VoiceSetupDialog />}
+          {mediaEnabled && <ImageSetupDialog />}
+          {attachmentsEnabled && <AttachmentIngestionDialog />}
         </TranslationProvider>
       </ServiceHubProvider>
     </Fragment>

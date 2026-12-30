@@ -6,6 +6,8 @@ import { Card, CardItem } from '@/containers/Card'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { useToolApproval } from '@/hooks/useToolApproval'
 import { useAnalytic } from '@/hooks/useAnalytic'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import posthog from 'posthog-js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +24,7 @@ function Privacy() {
     (state) => state.setAllowAllMCPPermissions
   )
   const { setProductAnalytic, productAnalytic } = useAnalytic()
+  const analyticsEnabled = PlatformFeatures[PlatformFeature.ANALYTICS]
 
   return (
     <div className="flex flex-col h-svh w-full">
@@ -48,66 +51,68 @@ function Privacy() {
                 }
               />
             </Card>
-            <Card
-              header={
-                <div className="flex items-center justify-between mb-4">
-                  <h1
-                    data-setting-label={t('settings:privacy.analytics')}
-                    className="font-medium text-foreground text-base"
-                  >
-                    {t('settings:privacy.analytics')}
-                  </h1>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      aria-label={t('settings:privacy.helpUsImprove')}
-                      checked={productAnalytic}
-                      onCheckedChange={(state) => {
-                        if (state) {
-                          posthog.opt_in_capturing()
-                        } else {
-                          posthog.opt_out_capturing()
-                        }
-                        setProductAnalytic(state)
-                      }}
-                    />
-                  </div>
-                </div>
-              }
-            >
-              <CardItem
-                title={t('settings:privacy.helpUsImprove')}
-                description={<p>{t('settings:privacy.helpUsImproveDesc')}</p>}
-                align="start"
-              />
-              <CardItem
-                description={
-                  <div className="text-foreground">
-                    <p>{t('settings:privacy.privacyPolicy')}</p>
-                    <p className="my-1">
-                      {t('settings:privacy.analyticsDesc')}
-                    </p>
-                    <p>{t('settings:privacy.privacyPromises')}</p>
-                    <ul className="list-disc pl-4 space-y-1 mt-4">
-                      <li className="font-medium">
-                        {t('settings:privacy.promise1')}
-                      </li>
-                      <li className="font-medium">
-                        {t('settings:privacy.promise2')}
-                      </li>
-                      <li className="font-medium">
-                        {t('settings:privacy.promise3')}
-                      </li>
-                      <li className="font-medium">
-                        {t('settings:privacy.promise4')}
-                      </li>
-                      <li className="font-medium">
-                        {t('settings:privacy.promise5')}
-                      </li>
-                    </ul>
+            {analyticsEnabled && (
+              <Card
+                header={
+                  <div className="flex items-center justify-between mb-4">
+                    <h1
+                      data-setting-label={t('settings:privacy.analytics')}
+                      className="font-medium text-foreground text-base"
+                    >
+                      {t('settings:privacy.analytics')}
+                    </h1>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        aria-label={t('settings:privacy.helpUsImprove')}
+                        checked={productAnalytic}
+                        onCheckedChange={(state) => {
+                          if (state) {
+                            posthog.opt_in_capturing()
+                          } else {
+                            posthog.opt_out_capturing()
+                          }
+                          setProductAnalytic(state)
+                        }}
+                      />
+                    </div>
                   </div>
                 }
-              />
-            </Card>
+              >
+                <CardItem
+                  title={t('settings:privacy.helpUsImprove')}
+                  description={<p>{t('settings:privacy.helpUsImproveDesc')}</p>}
+                  align="start"
+                />
+                <CardItem
+                  description={
+                    <div className="text-foreground">
+                      <p>{t('settings:privacy.privacyPolicy')}</p>
+                      <p className="my-1">
+                        {t('settings:privacy.analyticsDesc')}
+                      </p>
+                      <p>{t('settings:privacy.privacyPromises')}</p>
+                      <ul className="list-disc pl-4 space-y-1 mt-4">
+                        <li className="font-medium">
+                          {t('settings:privacy.promise1')}
+                        </li>
+                        <li className="font-medium">
+                          {t('settings:privacy.promise2')}
+                        </li>
+                        <li className="font-medium">
+                          {t('settings:privacy.promise3')}
+                        </li>
+                        <li className="font-medium">
+                          {t('settings:privacy.promise4')}
+                        </li>
+                        <li className="font-medium">
+                          {t('settings:privacy.promise5')}
+                        </li>
+                      </ul>
+                    </div>
+                  }
+                />
+              </Card>
+            )}
           </div>
         </div>
       </div>

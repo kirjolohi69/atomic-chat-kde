@@ -40,9 +40,8 @@ export const PlatformFeatures: Record<PlatformFeature, boolean> = {
   [PlatformFeature.PROJECTS]:
     isPlatformTauri() && !isPlatformIOS() && !isPlatformAndroid(),
 
-  // Analytics and telemetry - disabled for web
-  [PlatformFeature.ANALYTICS]:
-    isPlatformTauri() && !isPlatformIOS() && !isPlatformAndroid(),
+  // Analytics and telemetry (disabled in personal Ollama + Cloud build)
+  [PlatformFeature.ANALYTICS]: false,
 
   // Web-specific automatic model selection from jan provider - enabled for web only
   [PlatformFeature.WEB_AUTO_MODEL_SELECTION]: !isPlatformTauri(),
@@ -94,14 +93,12 @@ export const PlatformFeatures: Record<PlatformFeature, boolean> = {
   // Only gates the `llamacpp` provider where it is listed; it is never
   // registered on mobile or web in the first place. The Windows and Linux
   // arm64 bundles ship without the TurboQuant engine.
-  [PlatformFeature.TURBOQUANT_ENGINE]: !((IS_WINDOWS || IS_LINUX) && IS_ARM64),
+  [PlatformFeature.TURBOQUANT_ENGINE]: false,
 
   // Commands and scripts from chat — desktop platforms only.
   [PlatformFeature.CHAT_EXEC]:
     isPlatformTauri() && !isPlatformIOS() && !isPlatformAndroid(),
 
-  // Atomic Chat account sign-in and remote access — desktop only, release
-  // builds included (ADR 2026-11-24-turn-the-account-on-in-release-builds).
-  [PlatformFeature.ACCOUNTS]:
-    isPlatformTauri() && !isPlatformIOS() && !isPlatformAndroid(),
+  // Atomic Chat account sign-in and remote access (disabled in personal fork)
+  [PlatformFeature.ACCOUNTS]: false,
 }

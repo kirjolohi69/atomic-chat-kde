@@ -1,5 +1,3 @@
-import { GitHubStarPrompt } from '@/components/GitHubStarPrompt'
-import { useGitHubStarPrompt } from '@/hooks/useGitHubStarPrompt'
 import { usePiScreenView } from '@/hooks/usePiScreenView'
 import { CircleHelp, Loader2 } from '@/components/icons/lucide'
 import { Fragment, useEffect, useMemo, useState } from 'react'
@@ -130,7 +128,6 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
     }
     return groups
   }, [view.messages, pending, id])
-  const starPending = useGitHubStarPrompt(view.streaming, id)
 
   const reasoningScroll = useReasoningAutoScroll(view.streaming, messages)
   // The optimistic user message is replaced by its persisted copy mid-turn.
@@ -288,7 +285,6 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
     PlatformFeatures[PlatformFeature.SYSTEM_INTEGRATIONS] &&
     view.interactiveReply === 'settled' &&
     !hasAttachments
-  const starPrompt = starPending && <GitHubStarPrompt key={latest?.id} />
   async function addFolder() {
     const path = await getServiceHub()
       .dialog()
@@ -399,12 +395,11 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                   )
                 })}
                 {failuresBefore(Number.POSITIVE_INFINITY)}
-                {(offerImport || starPending) && latest?.role === 'assistant' && !emptyReply &&
+                {offerImport && latest?.role === 'assistant' && !emptyReply &&
                   !planLocked && !planning && !pending && !view.saving && !view.interrupted &&
-                  !view.error && !view.status && !dialog && !followUpQuestion && !prompt &&
-                  (offerImport ? (
-                    <AgentHistoryPrompt>{starPrompt}</AgentHistoryPrompt>
-                  ) : starPrompt)}
+                  !view.error && !view.status && !dialog && !followUpQuestion && !prompt && (
+                    <AgentHistoryPrompt />
+                  )}
                 {waiting && !view.status && !dialog && !followUpQuestion && (
                   <div role="status" className="empty:hidden">
                     <ToolActivityGroup active working tools={[]} />

@@ -9,6 +9,8 @@ import {
 } from '@/lib/model-setup'
 import type { CompatibilityVerdict } from '@/services/model-setup/types'
 import type { CatalogModel } from '@/services/models/types'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { useModelCompatibilityStore } from '@/stores/model-compatibility-store'
 
 /** Verdict requests in flight, so two rows of one file ask the core once. */
@@ -25,6 +27,11 @@ export function useModelCompatibilitySync(): void {
   const serviceHub = useServiceHub()
 
   useEffect(() => {
+    if (
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE] &&
+      !PlatformFeatures[PlatformFeature.MODEL_HUB]
+    )
+      return
     const service = serviceHub.modelSetup()
     if (!service.isSupported()) return
     return service.onCoreReset(() =>

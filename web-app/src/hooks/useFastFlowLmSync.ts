@@ -6,6 +6,8 @@ import { EngineManager } from '@janhq/core'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { useDownloadStore } from '@/hooks/useDownloadStore'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 import { restoreInterruptedDownloads } from '@/lib/interrupted-downloads'
 import {
   fastFlowLmDownloadId,
@@ -19,7 +21,8 @@ export function useFastFlowLmSync() {
     state.providers.some((provider) => provider.provider === 'fastflowlm')
   )
   useEffect(() => {
-    if (!registered) return
+    if (!PlatformFeatures[PlatformFeature.LOCAL_INFERENCE] || !registered)
+      return
     let alive = true
     let pending: Promise<void> | undefined
     const refreshProvider = async () => {

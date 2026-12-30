@@ -50,10 +50,12 @@ const categories: SettingsEntry[] = [
     aliases: 'language startup notifications',
     settings: [
       'common:language',
-      ...(IS_TAURI && !import.meta.env.DEV
+      ...(IS_TAURI && !IS_IOS && !IS_ANDROID && !import.meta.env.DEV
         ? ['settings:general.launchAtStartup']
         : []),
-      'settings:general.preloadModelOnStartup',
+      ...(PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
+        ? ['settings:general.preloadModelOnStartup']
+        : []),
       'settings:chatBehavior.desktopNotifications',
     ],
   },
@@ -77,6 +79,7 @@ const categories: SettingsEntry[] = [
   },
   {
     path: '/settings/shortcuts',
+    feature: PlatformFeature.SHORTCUT,
     label: 'common:keyboardShortcuts',
     Icon: Keyboard,
     group: 'app',
@@ -128,6 +131,7 @@ const categories: SettingsEntry[] = [
   },
   {
     path: '/settings/attachments',
+    feature: PlatformFeature.FILE_ATTACHMENTS,
     label: 'common:attachments',
     Icon: FileText,
     group: 'conversation',
@@ -165,10 +169,11 @@ const categories: SettingsEntry[] = [
   },
   {
     path: '/settings/storage',
+    feature: PlatformFeature.SYSTEM_INTEGRATIONS,
     label: 'common:settingsWindow.storage',
     Icon: Folder,
     group: 'models',
-    aliases: 'model files disk folder token huggingface logs memory',
+    aliases: 'model files disk folder logs memory',
     settings: [
       'settings:dataFolder.appData',
       'settings:dataFolder.appLogs',
@@ -187,6 +192,7 @@ const categories: SettingsEntry[] = [
   },
   {
     path: '/connectors',
+    feature: PlatformFeature.MCP_SERVERS_SETTINGS,
     label: 'common:navigation.mcpConnectors',
     Icon: Puzzle,
     group: 'models',
@@ -211,6 +217,7 @@ const categories: SettingsEntry[] = [
     : []),
   {
     path: '/skills',
+    feature: PlatformFeature.MCP_SERVERS_SETTINGS,
     label: 'common:skills',
     Icon: Book,
     group: 'models',
@@ -222,15 +229,17 @@ const categories: SettingsEntry[] = [
     label: 'common:settingsWindow.privacy',
     Icon: Shield,
     group: 'system',
-    aliases: 'analytics permissions data privacy security approval',
+    aliases: 'permissions data privacy security approval',
     settings: [
       'settings:chatBehavior.autoApproveTools',
-      'settings:privacy.analytics',
-      'settings:privacy.helpUsImprove',
+      ...(PlatformFeatures[PlatformFeature.ANALYTICS]
+        ? ['settings:privacy.analytics', 'settings:privacy.helpUsImprove']
+        : []),
     ],
   },
   {
     path: '/settings/hardware',
+    feature: PlatformFeature.HARDWARE_MONITORING,
     label: 'common:hardware',
     Icon: Cpu,
     group: 'system',
@@ -268,14 +277,13 @@ const categories: SettingsEntry[] = [
     label: 'common:settingsWindow.about',
     Icon: Info,
     group: 'system',
-    aliases: 'version update contact support reset',
+    aliases: 'version contact reset',
     settings: [
       'settings:general.appVersion',
       'settings:general.coreVersion',
       'chat:pi.version',
-      'settings:general.checkForUpdates',
+      ...(!AUTO_UPDATER_DISABLED ? ['settings:general.checkForUpdates'] : []),
       'settings:others.resetFactory',
-      'settings:general.contactEmail',
     ],
   },
   {

@@ -11,6 +11,8 @@ import { toast } from 'sonner'
 import { isDev } from '@/lib/utils'
 import LanguageSwitcher from '@/containers/LanguageSwitcher'
 import { setLaunchAtStartup } from '@/lib/launchAtStartup'
+import { PlatformFeatures } from '@/lib/platform/const'
+import { PlatformFeature } from '@/lib/platform/types'
 
 export const Route = createFileRoute('/settings/general')({
   component: General,
@@ -28,7 +30,8 @@ function General() {
   )
   const serviceHub = useServiceHub()
   const [autostartEnabled, setAutostartEnabled] = useState<boolean | null>(null)
-  const canManageAutostart = IS_TAURI && !isDev()
+  const canManageAutostart = IS_TAURI && !IS_IOS && !IS_ANDROID && !isDev()
+  const showPreloadModel = PlatformFeatures[PlatformFeature.LOCAL_INFERENCE]
   useEffect(() => {
     if (!canManageAutostart) return
     isAutostartEnabled()
@@ -54,33 +57,37 @@ function General() {
       <Card title={t('common:general')}>
         <CardItem title={t('common:language')} actions={<LanguageSwitcher />} />
       </Card>
-      <Card title={t('settings:general.startupTitle')}>
-        {canManageAutostart && (
-          <CardItem
-            title={t('settings:general.launchAtStartup')}
-            description={t('settings:general.launchAtStartupDesc')}
-            actions={
-              <Switch
-                aria-label={t('settings:general.launchAtStartup')}
-                checked={autostartEnabled ?? false}
-                disabled={autostartEnabled === null}
-                onCheckedChange={handleToggleAutostart}
-              />
-            }
-          />
-        )}
-        <CardItem
-          title={t('settings:general.preloadModelOnStartup')}
-          description={t('settings:general.preloadModelOnStartupDesc')}
-          actions={
-            <Switch
-              aria-label={t('settings:general.preloadModelOnStartup')}
-              checked={preloadModelOnStartup}
-              onCheckedChange={setPreloadModelOnStartup}
+      {(canManageAutostart || showPreloadModel) && (
+        <Card title={t('settings:general.startupTitle')}>
+          {canManageAutostart && (
+            <CardItem
+              title={t('settings:general.launchAtStartup')}
+              description={t('settings:general.launchAtStartupDesc')}
+              actions={
+                <Switch
+                  aria-label={t('settings:general.launchAtStartup')}
+                  checked={autostartEnabled ?? false}
+                  disabled={autostartEnabled === null}
+                  onCheckedChange={handleToggleAutostart}
+                />
+              }
             />
-          }
-        />
-      </Card>
+          )}
+          {showPreloadModel && (
+            <CardItem
+              title={t('settings:general.preloadModelOnStartup')}
+              description={t('settings:general.preloadModelOnStartupDesc')}
+              actions={
+                <Switch
+                  aria-label={t('settings:general.preloadModelOnStartup')}
+                  checked={preloadModelOnStartup}
+                  onCheckedChange={setPreloadModelOnStartup}
+                />
+              }
+            />
+          )}
+        </Card>
+      )}
       <Card title={t('common:settingsWindow.notifications')}>
         <CardItem
           title={t('settings:chatBehavior.desktopNotifications')}

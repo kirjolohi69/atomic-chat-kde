@@ -166,16 +166,10 @@ function About() {
             }
           />
         )}
-        {packageManaged && (
+        {!AUTO_UPDATER_DISABLED && packageManaged && (
           <CardItem
             title={t('settings:general.updates')}
             description={t('settings:general.updatesByPackageManager')}
-          />
-        )}
-        {AUTO_UPDATER_DISABLED && !packageManaged && (
-          <CardItem
-            title={t('settings:general.updates')}
-            description={t('settings:general.updatesDisabled')}
           />
         )}
         {!AUTO_UPDATER_DISABLED && !packageManaged && (

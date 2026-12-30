@@ -16,8 +16,12 @@ vi.mock('@/lib/platform/const', () => ({
     mediaGeneration: true,
     hardwareMonitoring: true,
     localApiServer: true,
+    localInference: true,
     httpsProxy: true,
     remoteAccess: true,
+    shortcut: true,
+    fileAttachments: true,
+    mcpServersSettings: true,
   },
 }))
 

@@ -1,7 +1,29 @@
 import { AIEngine, BaseExtension, ExtensionTypeEnum } from '@janhq/core'
 
 import { getServiceHub } from '@/hooks/useServiceHub'
+import { PlatformFeatures } from '@/lib/platform/const'
 import { isEngineExcluded } from '@/lib/platform/engine'
+import { PlatformFeature } from '@/lib/platform/types'
+
+/** Pre-installed local inference & download extensions skipped when LOCAL_INFERENCE is off. */
+const LOCAL_INFERENCE_EXTENSIONS = new Set([
+  '@janhq/llamacpp-extension',
+  '@janhq/llamacpp-upstream-extension',
+  '@janhq/atomic-prism-extension',
+  '@atomic-chat/atomic-engine-extension',
+  '@atomic-chat/fastflowlm-extension',
+  '@janhq/foundation-models-extension',
+  '@janhq/foundry-local-extension',
+  '@janhq/geniex-extension',
+  '@janhq/litert-lm-extension',
+  '@janhq/mlx-extension',
+  '@janhq/sglang-extension',
+  '@atomic-chat/splash-extension',
+  '@atomic-chat/strata-extension',
+  '@janhq/tensorrt-llm-extension',
+  '@janhq/vllm-extension',
+  '@janhq/download-extension',
+])
 
 /**
  * Extension manifest object.
@@ -74,7 +96,13 @@ export class ExtensionManager {
    */
   register<T extends BaseExtension>(name: string, extension: T) {
     const provider = 'provider' in extension ? extension.provider : undefined
-    if (typeof provider === 'string' && isEngineExcluded(provider)) return
+    if (typeof provider === 'string') {
+      if (
+        !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE] ||
+        isEngineExcluded(provider)
+      )
+        return
+    }
 
     // Register for naming use
     this.extensions.set(name, extension)
@@ -185,6 +213,13 @@ export class ExtensionManager {
    * @returns {void}
    */
   async activateExtension(extension: Extension) {
+    if (
+      !PlatformFeatures[PlatformFeature.LOCAL_INFERENCE] &&
+      LOCAL_INFERENCE_EXTENSIONS.has(extension.name)
+    ) {
+      return
+    }
+
     // Check if extension already has a pre-loaded instance (web extensions)
     if (extension.extensionInstance) {
       this.register(extension.name, extension.extensionInstance)

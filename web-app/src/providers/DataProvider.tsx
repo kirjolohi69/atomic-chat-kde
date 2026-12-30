@@ -576,7 +576,12 @@ export function DataProvider() {
   // The core's media catalog, asked again while the core is still starting.
   const mediaCatalog = useMediaCatalog((state) => state.catalog)
   useEffect(() => {
-    if (IS_IOS || IS_ANDROID) return
+    if (
+      IS_IOS ||
+      IS_ANDROID ||
+      !PlatformFeatures[PlatformFeature.MEDIA_GENERATION]
+    )
+      return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const attempt = (left: number) => {
@@ -598,11 +603,12 @@ export function DataProvider() {
 
   // A provider connected now, or before the catalog arrived, gets its default media models.
   useEffect(() => {
+    if (!PlatformFeatures[PlatformFeature.MEDIA_GENERATION]) return
     seedProviderMedia()
   }, [providers, mediaCatalog])
 
   useEffect(() => {
-    if (isDev() || IS_IOS || IS_ANDROID) {
+    if (isDev() || IS_IOS || IS_ANDROID || AUTO_UPDATER_DISABLED) {
       return
     }
     checkForUpdate()

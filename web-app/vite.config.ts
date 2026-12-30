@@ -146,7 +146,7 @@ export default defineConfig(({ mode }) => {
           'https://raw.githubusercontent.com/AtomicBot-ai/atomic-chat-model-catalog/main/dist/catalog.json'
       ),
       AUTO_UPDATER_DISABLED: JSON.stringify(
-        env.AUTO_UPDATER_DISABLED === 'true'
+        env.AUTO_UPDATER_DISABLED !== 'false'
       ),
       FORCE_ONBOARDING: JSON.stringify(
         process.env.FORCE_ONBOARDING === 'true' ||
