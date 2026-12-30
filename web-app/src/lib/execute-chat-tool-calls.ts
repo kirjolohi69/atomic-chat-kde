@@ -1,5 +1,10 @@
 import type { UIMessage } from '@ai-sdk/react'
 import { lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
+import { useModelProvider } from '@/hooks/useModelProvider'
+import {
+  capWebSearchToolContent,
+  tuneWebSearchToolArgs,
+} from './web-search-budget'
 
 export type ChatToolCall = {
   toolCallId: string
@@ -84,6 +89,8 @@ export async function executeChatToolCalls({
   addToolOutput,
   onError = (error) => console.error('Tool call error:', error),
 }: ExecuteChatToolCallsOptions): Promise<void> {
+  const activeProvider = useModelProvider.getState().selectedProvider
+
   for (const toolCall of toolCalls) {
     if (signal.aborted) break
 
@@ -158,9 +165,14 @@ export async function executeChatToolCalls({
           scope: projectId ? 'project' : 'thread',
         })
       } else if (mcpToolNames.has(toolCall.toolName)) {
+        const tunedArguments = tuneWebSearchToolArgs(
+          toolCall.toolName,
+          toolCall.input,
+          activeProvider
+        )
         result = await callMcpTool({
           toolName: toolCall.toolName,
-          arguments: toolCall.input,
+          arguments: tunedArguments,
           threadId,
         })
       } else {
@@ -177,10 +189,15 @@ export async function executeChatToolCalls({
           errorText: `Error: ${result.error}`,
         })
       } else {
+        const boundedContent = capWebSearchToolContent(
+          toolCall.toolName,
+          result.content,
+          activeProvider
+        )
         addToolOutput({
           tool: toolCall.toolName,
           toolCallId: toolCall.toolCallId,
-          output: await processOutput(result.content),
+          output: await processOutput(boundedContent),
         })
       }
     } catch (error) {
