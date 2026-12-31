@@ -6,7 +6,6 @@ import {
   LOCAL_EXA_MAX_CONTEXT_CHARS,
   LOCAL_EXA_MAX_FETCH_URLS,
   LOCAL_EXA_MAX_RESULTS,
-  LOCAL_WEB_SEARCH_HISTORY_MAX_CHARS,
   LOCAL_WEB_SEARCH_OUTPUT_MAX_CHARS,
   LOCAL_WEB_SEARCH_TURN_MAX_CHARS,
   tuneWebSearchToolArgs,
@@ -187,6 +186,10 @@ describe('web-search-budget', () => {
       },
     ]
 
+    const projectedBeforeRound2 = webSearchOutputsForModel(messages.slice(0, 2), {
+      providerId: 'ollama',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+    })
     const projected = webSearchOutputsForModel(messages, {
       providerId: 'ollama',
       baseUrl: 'http://127.0.0.1:11434/v1',
@@ -204,11 +207,13 @@ describe('web-search-budget', () => {
     expect(String(latestParts[0].output)).toContain('https://example.com/first/1')
     expect(String(latestParts[0].output)).not.toContain('"details":')
 
-    // Older turn in history is compacted even tighter.
-    const oldPart = projected[1].parts[0] as { output?: unknown }
-    expect(typeof oldPart.output).toBe('string')
-    expect((oldPart.output as string).length).toBeLessThanOrEqual(
-      LOCAL_WEB_SEARCH_HISTORY_MAX_CHARS
+    // Earlier turn MUST remain byte-identical after round 2 is appended so
+    // llama.cpp keeps 100% KV-cache prefix hits across multi-step tool loops.
+    const oldPartBefore = (projectedBeforeRound2[1].parts[0] as { output?: unknown }).output
+    const oldPartAfter = (projected[1].parts[0] as { output?: unknown }).output
+    expect(oldPartAfter).toBe(oldPartBefore)
+    expect(String(oldPartAfter).length).toBeLessThanOrEqual(
+      LOCAL_WEB_SEARCH_TURN_MAX_CHARS
     )
 
     // Cloud providers are left completely untouched.

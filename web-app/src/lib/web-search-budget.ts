@@ -19,18 +19,21 @@ import { isLocalOllamaUrl, isOllamaProvider } from './ollama-metadata'
  *      prefill) even when the model issues multiple parallel search/fetch calls.
  */
 export const LOCAL_EXA_MAX_RESULTS = 4
-export const LOCAL_EXA_MAX_CONTEXT_CHARS = 4_000
+export const LOCAL_EXA_MAX_CONTEXT_CHARS = 6_000
 export const LOCAL_EXA_MAX_FETCH_URLS = 2
-export const LOCAL_EXA_MAX_CODE_TOKENS = 2_000
-export const LOCAL_WEB_SEARCH_OUTPUT_MAX_CHARS = 8_000
+export const LOCAL_EXA_MAX_CODE_TOKENS = 2_500
+export const LOCAL_WEB_SEARCH_OUTPUT_MAX_CHARS = 10_000
 export const CLOUD_WEB_SEARCH_OUTPUT_MAX_CHARS = 36_000
 
-/** Total chars across ALL web search/fetch tool calls in the latest local turn (~1.4K tokens). */
-export const LOCAL_WEB_SEARCH_TURN_MAX_CHARS = 5_500
-/** Total chars across ALL web search/fetch tool calls in older turns of history (~375 tokens). */
-export const LOCAL_WEB_SEARCH_HISTORY_MAX_CHARS = 1_500
+/**
+ * Total chars across ALL web search/fetch tool calls in a single assistant
+ * turn (~2K tokens -> ~11s prefill at 170 tok/s). Applied deterministically to
+ * every turn so earlier turns NEVER change on follow-up tool rounds — keeping
+ * llama.cpp's KV cache prefix 100% valid across multi-step search loops.
+ */
+export const LOCAL_WEB_SEARCH_TURN_MAX_CHARS = 8_000
 /** Per-search-result snippet cap inside model-bound plain text. */
-const LOCAL_SEARCH_SNIPPET_MAX_CHARS = 450
+const LOCAL_SEARCH_SNIPPET_MAX_CHARS = 700
 
 const EXA_SEARCH_TOOLS = new Set([
   'web_search_exa',
@@ -391,9 +394,10 @@ function extractToolNameFromPart(part: { type: string; toolName?: unknown }): st
 
 /**
  * Project web-search and web-fetch tool outputs into compact, de-duplicated
- * plain text right before sending to a local Ollama model. Enforces a shared
- * character budget across all web calls in each assistant turn so parallel
- * searches/fetches never blow up local prompt-eval time.
+ * plain text right before sending to a local Ollama model. Enforces a shared,
+ * deterministic character budget per assistant turn so parallel searches never
+ * blow up local prompt-eval time AND earlier turns remain byte-identical on
+ * subsequent rounds (preserving llama.cpp's KV cache prefix).
  *
  * UI messages are never mutated — only the model-bound copy is compacted.
  */
@@ -405,31 +409,16 @@ export function webSearchOutputsForModel(
     return messages
   }
 
-  // Locate the most recent assistant message that contains a web tool output.
-  let latestWebAssistantIndex = -1
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i]
-    if (msg.role !== 'assistant' || !Array.isArray(msg.parts)) continue
-    const hasWebTool = msg.parts.some((part) => {
-      const name = extractToolNameFromPart(part as { type: string; toolName?: unknown })
-      return name !== null && isWebSearchToolName(name) && 'output' in part && part.output !== undefined
-    })
-    if (hasWebTool) {
-      latestWebAssistantIndex = i
-      break
-    }
-  }
-
-  if (latestWebAssistantIndex === -1) return messages
-
   let changed = false
-  const next = messages.map((message, index) => {
+  const next = messages.map((message) => {
     if (message.role !== 'assistant' || !Array.isArray(message.parts)) {
       return message
     }
     const webPartIndices: number[] = []
     message.parts.forEach((part, partIdx) => {
-      const name = extractToolNameFromPart(part as { type: string; toolName?: unknown })
+      const name = extractToolNameFromPart(
+        part as { type: string; toolName?: unknown }
+      )
       if (
         name !== null &&
         isWebSearchToolName(name) &&
@@ -441,10 +430,7 @@ export function webSearchOutputsForModel(
     })
     if (webPartIndices.length === 0) return message
 
-    const turnBudget =
-      index === latestWebAssistantIndex
-        ? LOCAL_WEB_SEARCH_TURN_MAX_CHARS
-        : LOCAL_WEB_SEARCH_HISTORY_MAX_CHARS
+    const turnBudget = LOCAL_WEB_SEARCH_TURN_MAX_CHARS
     const perCallBudget = Math.max(
       400,
       Math.floor(turnBudget / webPartIndices.length)
@@ -455,10 +441,7 @@ export function webSearchOutputsForModel(
     const parts = message.parts.map((part, partIdx) => {
       if (!webPartIndices.includes(partIdx)) return part
       const rawOutput = (part as { output: unknown }).output
-      const budget = Math.max(
-        200,
-        Math.min(perCallBudget, remaining)
-      )
+      const budget = Math.max(200, Math.min(perCallBudget, remaining))
       const projected = projectWebOutputToPlainText(rawOutput, budget)
       remaining = Math.max(0, remaining - projected.length)
       if (projected === rawOutput) return part
