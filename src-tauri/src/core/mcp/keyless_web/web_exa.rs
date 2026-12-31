@@ -35,15 +35,23 @@ pub(super) struct ExaFetchContent {
     pub truncated: bool,
 }
 
+const DEFAULT_EXA_SEARCH_CONTEXT_CHARS: usize = 8_000;
+const MAX_EXA_SNIPPET_CHARS: usize = 1_500;
+
 pub(super) async fn search(
     query: &str,
     max_results: usize,
+    context_max_chars: Option<usize>,
 ) -> Result<Vec<WebSearchResult>, ExaFailure> {
+    let context_chars = context_max_chars
+        .unwrap_or(DEFAULT_EXA_SEARCH_CONTEXT_CHARS)
+        .clamp(500, 30_000);
     let text = call_tool(
         "web_search_exa",
         json!({
             "query": query,
             "numResults": max_results,
+            "contextMaxCharacters": context_chars,
         }),
     )
     .await?;
@@ -170,12 +178,21 @@ fn parse_search_results(text: &str, max_results: usize) -> Vec<WebSearchResult> 
             if !matches!(parsed_url.scheme(), "http" | "https") {
                 return None;
             }
+            let raw_snippet = read_multiline_field(block, "Highlights")
+                .or_else(|| read_multiline_field(block, "Text"))
+                .unwrap_or_default();
+            let snippet = if raw_snippet.chars().count() > MAX_EXA_SNIPPET_CHARS {
+                format!(
+                    "{}…",
+                    truncate_chars(&raw_snippet, MAX_EXA_SNIPPET_CHARS).trim_end()
+                )
+            } else {
+                raw_snippet
+            };
             Some(WebSearchResult {
                 title,
                 url,
-                snippet: read_multiline_field(block, "Highlights")
-                    .or_else(|| read_multiline_field(block, "Text"))
-                    .unwrap_or_default(),
+                snippet,
             })
         })
         .take(max_results)

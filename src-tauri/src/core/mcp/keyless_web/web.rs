@@ -50,7 +50,7 @@ async fn search(args: &Value) -> Result<ToolOutcome, ToolOutcome> {
             return Ok(outcome);
         }
     }
-    search_keyless(&query, max_results).await
+    search_keyless(&query, max_results, None).await
 }
 
 /// Shared no-key path for agent mode and the bundled composer capability.
@@ -58,8 +58,9 @@ async fn search(args: &Value) -> Result<ToolOutcome, ToolOutcome> {
 pub(crate) async fn search_keyless(
     query: &str,
     max_results: usize,
+    context_max_chars: Option<usize>,
 ) -> Result<ToolOutcome, ToolOutcome> {
-    match web_exa::search(query, max_results).await {
+    match web_exa::search(query, max_results, context_max_chars).await {
         Ok(results) => Ok(search_outcome(query, results, "exa", None, false)),
         Err(error) => annotate_fallback(
             search_duckduckgo(query, max_results).await,

@@ -160,6 +160,7 @@ import {
   fetchOllamaLiveContextLength,
   isOllamaProvider,
 } from '@/lib/ollama-metadata'
+import { webSearchOutputsForModel } from '@/lib/web-search-budget'
 import {
   compactRemoteContext,
   isCoreCompactionProvider,
@@ -1008,6 +1009,13 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
         supportsVision,
       })
     }
+    const providerBaseUrl = useModelProvider
+      .getState()
+      .getProviderByName(providerId)?.base_url
+    prepared = webSearchOutputsForModel(prepared, {
+      providerId,
+      baseUrl: providerBaseUrl,
+    })
     return chatExecOutputsForModel(prepared)
   }
 

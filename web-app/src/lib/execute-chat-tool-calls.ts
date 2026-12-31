@@ -89,7 +89,11 @@ export async function executeChatToolCalls({
   addToolOutput,
   onError = (error) => console.error('Tool call error:', error),
 }: ExecuteChatToolCallsOptions): Promise<void> {
-  const activeProvider = useModelProvider.getState().selectedProvider
+  const modelProviderState = useModelProvider.getState()
+  const activeProvider = modelProviderState.selectedProvider
+  const activeProviderBaseUrl = modelProviderState.getProviderByName(
+    activeProvider
+  )?.base_url
 
   for (const toolCall of toolCalls) {
     if (signal.aborted) break
@@ -168,7 +172,8 @@ export async function executeChatToolCalls({
         const tunedArguments = tuneWebSearchToolArgs(
           toolCall.toolName,
           toolCall.input,
-          activeProvider
+          activeProvider,
+          activeProviderBaseUrl
         )
         result = await callMcpTool({
           toolName: toolCall.toolName,
@@ -192,7 +197,8 @@ export async function executeChatToolCalls({
         const boundedContent = capWebSearchToolContent(
           toolCall.toolName,
           result.content,
-          activeProvider
+          activeProvider,
+          activeProviderBaseUrl
         )
         addToolOutput({
           tool: toolCall.toolName,

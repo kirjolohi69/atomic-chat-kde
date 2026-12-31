@@ -124,7 +124,10 @@ async fn call_search(args: &Value) -> Result<CallToolResult, String> {
         .filter(|query| !query.trim().is_empty())
         .ok_or_else(|| SEARCH_UNAVAILABLE.to_owned())?;
     let count = args["numResults"].as_u64().unwrap_or(8).clamp(1, 20) as usize;
-    let outcome = search_keyless(query, count)
+    let context_max_chars = args["contextMaxCharacters"]
+        .as_u64()
+        .map(|value| value.clamp(500, 30_000) as usize);
+    let outcome = search_keyless(query, count, context_max_chars)
         .await
         .map_err(|_| SEARCH_UNAVAILABLE.to_owned())?;
     Ok(CallToolResult::success(vec![Content::text(
@@ -149,11 +152,14 @@ async fn call_fetch(args: &Value, working_dir: &Path) -> Result<CallToolResult, 
         .as_u64()
         .unwrap_or(50_000)
         .clamp(1, 50_000) as usize;
-    let mut content = Vec::with_capacity(urls.len());
-    for url in urls {
-        let outcome = fetch_keyless(url, max_chars, working_dir)
-            .await
-            .map_err(|_| FETCH_UNAVAILABLE.to_owned())?;
+    let outcomes = futures_util::future::join_all(
+        urls.into_iter()
+            .map(|url| fetch_keyless(url, max_chars, working_dir)),
+    )
+    .await;
+    let mut content = Vec::with_capacity(outcomes.len());
+    for outcome in outcomes {
+        let outcome = outcome.map_err(|_| FETCH_UNAVAILABLE.to_owned())?;
         content.push(Content::text(
             serde_json::to_string(&outcome).map_err(|_| FETCH_UNAVAILABLE.to_owned())?,
         ));
