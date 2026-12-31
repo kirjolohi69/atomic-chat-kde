@@ -430,6 +430,14 @@ pub fn merge_environment_into_agent_config(
         .expect("agent object");
     agent.insert("readScope".into(), json!("working-dir"));
     agent.insert("approvalLevel".into(), json!(1));
+    if !agent.get("tools").is_some_and(Value::is_object) {
+        agent.insert("tools".into(), json!({}));
+    }
+    if let Some(agent_tools) = agent.get_mut("tools").and_then(Value::as_object_mut) {
+        // Always defer secondary tool schemas behind `tool.search` so local
+        // Ollama turns stay fast instead of prefilling ~30k tokens on Turn 1.
+        agent_tools.insert("search".into(), json!("on"));
+    }
     if !agent.get("security").is_some_and(Value::is_object) {
         agent.insert("security".into(), json!({}));
     }
@@ -497,7 +505,15 @@ pub fn merge_environment_into_agent_config(
         vision.insert("autoDetect".into(), json!(false));
     }
 
-    // `subagents` / `github` hints preserved for Atomic Agent runtime & UI.
+    // `git.remoteSync`: Atomic Agent's config switch that gates git clone/fetch/pull/push.
+    if !root_obj.get("git").is_some_and(Value::is_object) {
+        root_obj.insert("git".into(), json!({}));
+    }
+    if let Some(git) = root_obj.get_mut("git").and_then(Value::as_object_mut) {
+        git.insert("remoteSync".into(), json!(env.capabilities.github));
+    }
+
+    // `github` hints preserved for Atomic Agent runtime & UI.
     if !root_obj.get("github").is_some_and(Value::is_object) {
         root_obj.insert("github".into(), json!({}));
     }
@@ -825,11 +841,13 @@ mod tests {
         assert_eq!(parsed["llm"]["activeTextProvider"], "ac-ollama");
         assert_eq!(parsed["agent"]["readScope"], "working-dir");
         assert_eq!(parsed["agent"]["approvalLevel"], 1);
+        assert_eq!(parsed["agent"]["tools"]["search"], "on");
         assert_eq!(parsed["agent"]["security"]["guardOnFailure"], "block");
         assert_eq!(parsed["browser"]["connect"], "agent");
         assert_eq!(parsed["tools"]["lsp"]["enabled"], true);
         assert_eq!(parsed["http"]["approvalMode"], "writes");
         assert_eq!(parsed["http"]["urlDataGuard"], "data");
+        assert_eq!(parsed["git"]["remoteSync"], true);
         assert_eq!(parsed["vision"]["enabled"], true);
 
         let guard = default_guard_md();
