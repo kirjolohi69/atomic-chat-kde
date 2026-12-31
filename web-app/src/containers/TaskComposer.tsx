@@ -1,4 +1,5 @@
 import { useToolAvailable } from '@/hooks/useToolAvailable'
+import { useAtomicAgentStore } from '@/stores/atomic-agent-store'
 import { usePackageSelection } from '@/stores/pi-packages'
 import { usePiScreenView } from '@/hooks/usePiScreenView'
 import { capturePiFailure } from '@/lib/pi/telemetry'
@@ -54,7 +55,14 @@ export function TaskComposer({
     const packageIds = selection.byChat[composer]
     const workspace = modes.workspaces[composer]
     const planning = Boolean(modes.planModes[composer])
-    const approvalMode = modes.getDraftApprovalMode(composer)
+    const agentEnv = useAtomicAgentStore.getState()
+    const vmDefaultTurbo = Boolean(
+      (agentEnv.environment?.allowTurbo ?? agentEnv.status?.allowTurbo) &&
+        (agentEnv.environment?.defaultTurbo ?? agentEnv.status?.defaultTurbo)
+    )
+    const approvalMode =
+      modes.approvalModes[composer] ??
+      (vmDefaultTurbo ? 'skip' : modes.getDraftApprovalMode(composer))
     try {
       const folder = environment
         ? secureFolder && {
