@@ -366,7 +366,7 @@ pub fn validate_granted_folder(
 
 pub fn default_guard_md() -> String {
     r#"---
-tools: [os.shell.run, skill.run_script, os.http.request, os.web.fetch, os.fs.write, os.fs.edit, os.fs.patch, os.fs.move, os.fs.trash, os.git.commit, os.git.push]
+tools: [os.shell.run, skill.run_script, os.http.request, os.fs.write, os.fs.edit, os.fs.patch, os.fs.move, os.fs.trash, os.git.commit, os.git.push]
 onFailure: ask
 ---
 Block shell commands that print, inspect, or exfiltrate SSH keys, cloud credentials, API tokens, or .env files.
@@ -475,6 +475,17 @@ pub fn merge_environment_into_agent_config(
         if let Some(search) = web.get_mut("search").and_then(Value::as_object_mut) {
             search.insert("enabled".into(), json!(env.capabilities.web_search));
         }
+    }
+
+    // `http`: keep read-only web searches/fetches prompt-free while still
+    // gating outbound writes (POST/PUT/DELETE) and URL query-string data
+    // exfiltration (`urlDataGuard: "data"`).
+    if !root_obj.get("http").is_some_and(Value::is_object) {
+        root_obj.insert("http".into(), json!({}));
+    }
+    if let Some(http) = root_obj.get_mut("http").and_then(Value::as_object_mut) {
+        http.insert("approvalMode".into(), json!("writes"));
+        http.insert("urlDataGuard".into(), json!("data"));
     }
 
     // `vision`: allow vision.describe whenever the active model supports images.
@@ -817,6 +828,12 @@ mod tests {
         assert_eq!(parsed["agent"]["security"]["guardOnFailure"], "block");
         assert_eq!(parsed["browser"]["connect"], "agent");
         assert_eq!(parsed["tools"]["lsp"]["enabled"], true);
+        assert_eq!(parsed["http"]["approvalMode"], "writes");
+        assert_eq!(parsed["http"]["urlDataGuard"], "data");
         assert_eq!(parsed["vision"]["enabled"], true);
+
+        let guard = default_guard_md();
+        assert!(!guard.contains("os.web.fetch"));
+        assert!(guard.contains("os.http.request"));
     }
 }
