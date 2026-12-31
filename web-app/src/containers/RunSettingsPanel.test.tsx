@@ -351,8 +351,8 @@ describe('RunSettingsPanel', () => {
     expect(settings?.[CTX_LEN_USER_SET_KEY]?.controller_props.value).toBe(true)
   })
 
-  it.each(['openai', 'chatgpt'])(
-    'shows only assistant and system prompt controls for cloud provider %s',
+  it.each(['openai', 'chatgpt', 'ollama'])(
+    'shows Auto-default sampling controls without local engine model controls for %s',
     (provider) => {
       seedModel(provider)
       render(<RunSettingsPanel onClose={onClose} />)
@@ -368,16 +368,13 @@ describe('RunSettingsPanel', () => {
         screen.queryByText('chat:runSettings.model')
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByText('assistants:paramCategory.sampling')
-      ).not.toBeInTheDocument()
+        screen.getByRole('button', { name: 'assistants:paramCategory.sampling' })
+      ).toBeInTheDocument()
       expect(
-        screen.queryByText('assistants:paramCategory.penalties')
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', {
-          name: 'chat:runSettings.resetSampling',
+        screen.getByRole('button', {
+          name: 'Reset to Auto',
         })
-      ).not.toBeInTheDocument()
+      ).toBeInTheDocument()
     }
   )
 

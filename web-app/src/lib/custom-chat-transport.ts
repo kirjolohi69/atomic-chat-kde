@@ -161,6 +161,7 @@ import {
   isOllamaProvider,
 } from '@/lib/ollama-metadata'
 import { webSearchOutputsForModel } from '@/lib/web-search-budget'
+import { resolveExplicitSamplingForProvider } from '@/lib/ollama-sampling'
 import {
   compactRemoteContext,
   isCoreCompactionProvider,
@@ -1986,7 +1987,14 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
                 providerSettings,
                 reasoningOverride
               )
-        const hasOverride = Object.keys(effectiveReasoningOverride).length > 0
+        const explicitProviderSampling = isLocalProviderName(providerId)
+          ? {}
+          : resolveExplicitSamplingForProvider(effectiveProviderName, sampling)
+        const effectiveRequestOverride: Record<string, unknown> = {
+          ...explicitProviderSampling,
+          ...effectiveReasoningOverride,
+        }
+        const hasOverride = Object.keys(effectiveRequestOverride).length > 0
 
         // The SDK rejects audio file parts. These local chat endpoints accept
         // the attachment as input_audio after the SDK serializes the message.
@@ -2006,7 +2014,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
           modelId,
           effectiveProvider,
           inferenceParams ?? {},
-          hasOverride ? effectiveReasoningOverride : undefined,
+          hasOverride ? effectiveRequestOverride : undefined,
           audioInputParts.length > 0 ? audioInputParts : undefined
         )
         ttftMark('deltaEnd')
@@ -2018,7 +2026,7 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
             modelId,
             fresh,
             inferenceParams ?? {},
-            hasOverride ? effectiveReasoningOverride : undefined,
+            hasOverride ? effectiveRequestOverride : undefined,
             audioInputParts.length > 0 ? audioInputParts : undefined
           )
         }

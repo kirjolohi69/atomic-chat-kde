@@ -40,6 +40,7 @@ import {
   RUN_SETTINGS_SAMPLING_KEYS,
   withDefaultSampling,
 } from '@/lib/sampling-defaults'
+import { samplingKeysForProvider } from '@/lib/ollama-sampling'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { DEFAULT_USER_IMPERSONATION_PROMPT } from '@/lib/user-impersonation'
 import { cn } from '@/lib/utils'
@@ -160,6 +161,16 @@ export function RunSettingsPanel({
   const exposesLocalSampling =
     !spark &&
     Boolean(context.provider && isLocalEngineProvider(context.provider))
+  const exposesAutoSampling =
+    !spark && Boolean(context.provider) && !exposesLocalSampling
+  const exposesSampling = exposesLocalSampling || exposesAutoSampling
+  const samplingParamKeys = exposesLocalSampling
+    ? RUN_SETTINGS_SAMPLING_KEYS
+    : samplingKeysForProvider(context.provider?.provider)
+  const effectiveSamplingParams =
+    exposesAutoSampling && activeAssistant?.sampling_overridden !== true
+      ? {}
+      : (activeAssistant?.parameters ?? {})
 
   // A new assistant made from here is meant for the chat at hand, so it
   // becomes the active one straight away instead of only landing in Settings.
@@ -174,9 +185,16 @@ export function RunSettingsPanel({
   // assistant, its prompt and the model's load options stay as they are.
   const handleResetSampling = () => {
     if (!activeAssistant) return
+    const nextParameters = exposesAutoSampling
+      ? Object.fromEntries(
+          Object.entries(activeAssistant.parameters ?? {}).filter(
+            ([key]) => !RUN_SETTINGS_SAMPLING_KEYS.includes(key)
+          )
+        )
+      : withDefaultSampling(activeAssistant.parameters)
     updateAssistant({
       ...activeAssistant,
-      parameters: withDefaultSampling(activeAssistant.parameters),
+      parameters: nextParameters,
       sampling_overridden: false,
     })
     toast.success(t('chat:runSettings.resetSuccess'), {
@@ -256,7 +274,7 @@ export function RunSettingsPanel({
   )
   const closeLabel = t('chat:runSettings.close')
 
-  const resetSampling = exposesLocalSampling && (
+  const resetSampling = exposesSampling && (
     <Button
       variant={inPopover ? 'ghost' : 'outline'}
       size={inPopover ? 'xs' : 'sm'}
@@ -269,7 +287,7 @@ export function RunSettingsPanel({
       onClick={handleResetSampling}
     >
       <RotateCcw className="size-3.5" />
-      {t('chat:runSettings.resetSampling')}
+      {exposesAutoSampling ? 'Reset to Auto' : t('chat:runSettings.resetSampling')}
     </Button>
   )
 
@@ -522,18 +540,30 @@ export function RunSettingsPanel({
               </Section>
             )}
 
-          {/* Sampling is a local-engine control. Cloud and subscription APIs
-              own or ignore these values, so showing sliders there promised a
-              request contract the provider never received. */}
-          {exposesLocalSampling && (
+          {/* Sampling controls: built-in engines use local defaults; Ollama and
+              cloud providers default every knob to Auto (omitted so the model /
+              provider's own recommended values apply until explicitly overridden). */}
+          {exposesSampling && (
             <Section
               title={t('assistants:paramCategory.sampling')}
               action={inPopover && resetSampling}
+              defaultOpen={exposesLocalSampling}
             >
+              {exposesAutoSampling && (
+                <p className="mb-3 text-xs leading-normal text-muted-foreground">
+                  Auto uses the model&apos;s recommended defaults. Move any slider or
+                  click Auto to override.
+                </p>
+              )}
               <ParametersSection
-                parameters={activeAssistant?.parameters ?? {}}
-                onChange={updateParam}
-                paramKeys={RUN_SETTINGS_SAMPLING_KEYS}
+                parameters={effectiveSamplingParams}
+                onChange={(key, value) =>
+                  exposesAutoSampling
+                    ? updateParam(key, value, { autoDefault: true })
+                    : updateParam(key, value)
+                }
+                paramKeys={samplingParamKeys}
+                autoMode={exposesAutoSampling}
                 className={cn(
                   '[&>div:first-child>div:first-child]:hidden',
                   !activeAssistant && 'pointer-events-none opacity-50'

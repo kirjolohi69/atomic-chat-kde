@@ -21,7 +21,12 @@ interface AssistantState {
    * immediately (sliders stay responsive) and written to disk on a debounce,
    * since a slider drag emits a change per frame.
    */
-  updateAssistantParam: (id: string, key: string, value: unknown) => void
+  updateAssistantParam: (
+    id: string,
+    key: string,
+    value: unknown,
+    options?: { autoDefault?: boolean }
+  ) => void
   /**
    * Set one assistant's system prompt. Same store-now, disk-on-debounce path
    * as `updateAssistantParam`, since a textarea emits a change per keystroke.
@@ -166,15 +171,47 @@ export const useAssistant = create<AssistantState>((set, get) => ({
         console.error('Failed to update assistant:', error)
       })
   },
-  updateAssistantParam: (id, key, value) => {
+  updateAssistantParam: (id, key, value, options) => {
     const state = get()
     const target = state.assistants.find((a) => a.id === id)
     if (!target) return
 
+    const samplingKeys = new Set([
+      'temperature',
+      'top_p',
+      'top_k',
+      'min_p',
+      'repeat_penalty',
+      'presence_penalty',
+      'frequency_penalty',
+    ])
+
+    let nextParams: Record<string, unknown> = { ...(target.parameters ?? {}) }
+    if (options?.autoDefault && target.sampling_overridden !== true) {
+      // Transitioning out of Auto mode: strip legacy default sampling numbers
+      // so only the single knob the user touched becomes explicitly set.
+      nextParams = Object.fromEntries(
+        Object.entries(nextParams).filter(([k]) => !samplingKeys.has(k))
+      )
+    }
+
+    if (value === undefined) {
+      delete nextParams[key]
+    } else {
+      nextParams[key] = value
+    }
+
+    const anySamplingRemaining = Object.keys(nextParams).some(
+      (k) => samplingKeys.has(k) && nextParams[k] !== undefined
+    )
+
     const updated: Assistant = {
       ...target,
-      parameters: { ...target.parameters, [key]: value },
-      sampling_overridden: true,
+      parameters: nextParams,
+      sampling_overridden:
+        value === undefined && options?.autoDefault
+          ? anySamplingRemaining
+          : true,
     }
     set({
       assistants: state.assistants.map((a) => (a.id === id ? updated : a)),

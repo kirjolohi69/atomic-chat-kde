@@ -68,9 +68,17 @@ export function useEffectiveAssistant() {
   )
 
   const updateParam = useCallback(
-    (key: string, value: number | boolean) => {
+    (
+      key: string,
+      value: number | boolean | undefined,
+      options?: { autoDefault?: boolean }
+    ) => {
       if (!activeAssistant) return
-      updateAssistantParam(activeAssistant.id, key, value)
+      if (options !== undefined) {
+        updateAssistantParam(activeAssistant.id, key, value, options)
+      } else {
+        updateAssistantParam(activeAssistant.id, key, value)
+      }
     },
     [activeAssistant, updateAssistantParam]
   )

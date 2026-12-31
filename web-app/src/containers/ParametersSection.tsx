@@ -14,9 +14,11 @@ import { cn } from '@/lib/utils'
 
 interface ParametersSectionProps {
   parameters: Record<string, unknown>
-  onChange: (key: string, value: number | boolean) => void
+  onChange: (key: string, value: number | boolean | undefined) => void
   /** Subset/order of param keys to render. Defaults to all sampling keys. */
   paramKeys?: string[]
+  /** When true, absent keys render as "Auto" with a one-click reset chip once overridden. */
+  autoMode?: boolean
   className?: string
 }
 
@@ -132,6 +134,7 @@ export function ParametersSection({
   parameters,
   onChange,
   paramKeys = SAMPLING_PARAM_KEYS,
+  autoMode = false,
   className,
 }: ParametersSectionProps) {
   const { t } = useTranslation()
@@ -174,24 +177,53 @@ export function ParametersSection({
                 )
               }
 
+              const hasExplicitValue =
+                typeof parameters[key] === 'number' &&
+                Number.isFinite(parameters[key])
+              const isAuto = autoMode && !hasExplicitValue
               const value = readNumber(parameters, setting)
               return (
                 <div key={key} className="space-y-1">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
                     <span
                       className="text-sm text-muted-foreground truncate"
                       title={setting.description}
                     >
                       {setting.title}
                     </span>
-                    <NumberField
-                      value={value}
-                      min={setting.min}
-                      max={setting.max}
-                      step={setting.step}
-                      label={setting.title}
-                      onChange={(next) => onChange(key, next)}
-                    />
+                    {isAuto ? (
+                      <button
+                        type="button"
+                        aria-label={`${setting.title}: Auto (click to customize)`}
+                        onClick={() => onChange(key, setting.value as number)}
+                        className="rounded-md bg-muted/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        title="Using model/provider default. Click or drag slider to customize."
+                      >
+                        Auto
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        {autoMode && (
+                          <button
+                            type="button"
+                            aria-label={`Reset ${setting.title} to Auto`}
+                            onClick={() => onChange(key, undefined)}
+                            className="rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/75 transition-colors hover:bg-muted hover:text-foreground"
+                            title="Reset to Auto"
+                          >
+                            Auto
+                          </button>
+                        )}
+                        <NumberField
+                          value={value}
+                          min={setting.min}
+                          max={setting.max}
+                          step={setting.step}
+                          label={setting.title}
+                          onChange={(next) => onChange(key, next)}
+                        />
+                      </div>
+                    )}
                   </div>
                   {setting.controllerType === 'slider' && (
                     <Slider
@@ -200,7 +232,10 @@ export function ParametersSection({
                       max={setting.max ?? 1}
                       step={setting.step ?? 0.01}
                       onValueChange={(values) => onChange(key, values[0])}
-                      className="[&_[data-slot=slider-track]]:bg-muted [&_[data-slot=slider-range]]:bg-muted-foreground/40 [&_[data-slot=slider-thumb]]:border-muted-foreground/40 [&_[data-slot=slider-thumb]]:bg-muted-foreground"
+                      className={cn(
+                        '[&_[data-slot=slider-track]]:bg-muted [&_[data-slot=slider-range]]:bg-muted-foreground/40 [&_[data-slot=slider-thumb]]:border-muted-foreground/40 [&_[data-slot=slider-thumb]]:bg-muted-foreground',
+                        isAuto && 'opacity-45 hover:opacity-80 transition-opacity'
+                      )}
                     />
                   )}
                 </div>

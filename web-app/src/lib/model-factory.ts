@@ -89,6 +89,10 @@ import { liteRtLmRequestBody } from '@/lib/litert-lm/request'
 import { geniexRequestBody } from '@/lib/geniex/request'
 import { textToolCallMiddleware } from '@/lib/text-tool-call-middleware'
 import {
+  createOllamaNativeSamplingFetch,
+  hasOllamaNativeOnlySampling,
+} from '@/lib/ollama-sampling'
+import {
   cloudModelReasoningControls,
   shapeCloudReasoningOverride,
 } from '@/lib/reasoning-effort'
@@ -2260,13 +2264,21 @@ export class ModelFactory {
     }
 
     // Use the IPC-channel streaming fetch (see OpenAI factory rationale).
+    const lowerProvider = provider.provider.toLowerCase()
     const transport =
-      provider.provider.toLowerCase() === 'mistral'
+      lowerProvider === 'mistral'
         ? createMistralFetch(
             createLocalStreamingFetch(httpFetch, {}),
             parameters
           )
-        : createLocalStreamingFetch(httpFetch, parameters)
+        : lowerProvider === 'ollama' && hasOllamaNativeOnlySampling(parameters)
+          ? createOllamaNativeSamplingFetch(
+              createLocalStreamingFetch(httpFetch, {}),
+              provider.base_url,
+              parameters,
+              parameters
+            )
+          : createLocalStreamingFetch(httpFetch, parameters)
     const openAICompatible = createOpenAICompatible({
       name: provider.provider,
       baseURL,
