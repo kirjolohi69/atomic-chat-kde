@@ -1,11 +1,74 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 
+export type AgentTargetKind = 'local_sandbox' | 'remote_vm'
+export type FolderAccess = 'ro' | 'rw'
+
+export type GrantedFolder = {
+  path: string
+  access: FolderAccess
+}
+
+export type AgentCapabilitiesConfig = {
+  browser: boolean
+  subagents: boolean
+  github: boolean
+  lsp: boolean
+  webSearch: boolean
+}
+
+export type RemoteVmPublicView = {
+  name: string
+  baseUrl: string
+  hasApiKey: boolean
+  allowTurbo: boolean
+  defaultTurbo: boolean
+  ollamaBaseUrl: string
+}
+
+export type AgentEnvironmentPublicView = {
+  target: AgentTargetKind
+  folders: GrantedFolder[]
+  capabilities: AgentCapabilitiesConfig
+  remoteVm: RemoteVmPublicView
+  hasGithubToken: boolean
+  guardOnFailure: 'ask' | 'block' | string
+  allowTurbo: boolean
+  defaultTurbo: boolean
+  bwrapAvailable: boolean
+  sandboxWorkspacePath: string
+}
+
+export type SaveAgentEnvironmentRequest = {
+  target: AgentTargetKind
+  folders: GrantedFolder[]
+  capabilities: AgentCapabilitiesConfig
+  remoteVm: {
+    name: string
+    baseUrl: string
+    apiKey: string
+    allowTurbo: boolean
+    defaultTurbo: boolean
+    ollamaBaseUrl: string
+  }
+  githubToken: string
+  clearRemoteApiKey: boolean
+  clearGithubToken: boolean
+  guardOnFailure: 'ask' | 'block'
+}
+
 export type AtomicAgentStatus = {
   available: boolean
   running: boolean
   binaryPath: string | null
   stateDir: string | null
   version: string | null
+  target?: AgentTargetKind
+  bwrapAvailable?: boolean
+  allowTurbo?: boolean
+  defaultTurbo?: boolean
+  remoteConfigured?: boolean
+  remoteVmName?: string
+  sandboxWorkspace?: string
 }
 
 export type AtomicAgentSyncProviderRequest = {
@@ -21,6 +84,12 @@ export type AtomicAgentSyncProviderRequest = {
 
 export type AtomicAgentCodingMode = 'default' | 'plan' | 'auto' | 'bypass'
 
+export type TurnImageAttachment = {
+  name: string
+  dataUrl: string
+  mimeType: string
+}
+
 export type AtomicAgentRunTurnRequest = {
   threadId: string
   sessionId?: string
@@ -29,6 +98,7 @@ export type AtomicAgentRunTurnRequest = {
   projectInstructions?: string
   projectName?: string
   reasoningEffort?: string
+  attachments?: TurnImageAttachment[]
 }
 
 export type AtomicAgentStreamEnvelope = {
@@ -38,6 +108,33 @@ export type AtomicAgentStreamEnvelope = {
 
 export const atomicAgentStatus = () =>
   invoke<AtomicAgentStatus>('atomic_agent_status')
+
+export const getAtomicAgentEnvironment = () =>
+  invoke<AgentEnvironmentPublicView>('atomic_agent_get_environment')
+
+export const saveAtomicAgentEnvironment = (
+  request: SaveAgentEnvironmentRequest
+) =>
+  invoke<AgentEnvironmentPublicView>('atomic_agent_save_environment', {
+    request,
+  })
+
+export const testAtomicAgentRemoteVm = (baseUrl: string, apiKey?: string) =>
+  invoke<{
+    ok: boolean
+    reachable: boolean
+    authenticated: boolean
+    message: string
+  }>('atomic_agent_test_remote_vm', {
+    baseUrl,
+    apiKey: apiKey ?? null,
+  })
+
+export const getAtomicAgentGuardRules = () =>
+  invoke<string>('atomic_agent_get_guard_rules')
+
+export const saveAtomicAgentGuardRules = (content: string) =>
+  invoke<void>('atomic_agent_save_guard_rules', { content })
 
 export const syncAtomicAgentProvider = (
   request: AtomicAgentSyncProviderRequest

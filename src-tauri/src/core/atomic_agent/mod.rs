@@ -5,6 +5,8 @@
 //! (`ATOMIC_AGENT_STATE_DIR`). All HTTP/SSE traffic stays inside Rust `reqwest` so bearer tokens
 //! never reach the webview and WebKitGTK CORS/fetch quirks are bypassed.
 
+pub mod environment;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -35,6 +37,7 @@ struct RunningDaemon {
     child: Child,
     base_url: String,
     api_key: String,
+    sandbox_fingerprint: String,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -75,6 +78,14 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TurnImageAttachment {
+    pub name: String,
+    pub data_url: String,
+    pub mime_type: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RunTurnRequest {
     pub thread_id: String,
     pub session_id: Option<String>,
@@ -83,6 +94,8 @@ pub struct RunTurnRequest {
     pub project_instructions: Option<String>,
     pub project_name: Option<String>,
     pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub attachments: Vec<TurnImageAttachment>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -337,6 +350,20 @@ pub fn upsert_dotenv_content(existing: &str, key: &str, value: &str) -> String {
     out
 }
 
+/// Remove a `KEY=...` entry from a `.env` file while preserving all other entries.
+pub fn remove_dotenv_key(existing: &str, key: &str) -> String {
+    let prefix = format!("{key}=");
+    let lines: Vec<&str> = existing
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(&prefix))
+        .collect();
+    if lines.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", lines.join("\n"))
+    }
+}
+
 /// Merge an Atomic Chat provider + model selection into Atomic Agent's `config.json`.
 pub fn merge_provider_into_config(
     existing_json: Option<&str>,
@@ -536,6 +563,27 @@ fn generate_ephemeral_key() -> String {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn normalize_remote_vm_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("Remote Proxmox VM URL is not configured. Open Agent Environment settings to set it.".into());
+    }
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Remote Proxmox VM URL must start with http:// or https://".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn is_loopback_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.contains("://localhost")
+        || lower.contains("://127.0.0.1")
+        || lower.contains("://[::1]")
+        || lower.contains("://0.0.0.0")
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn ensure_daemon_running<R: Runtime>(
     app: &AppHandle<R>,
     state: &AtomicAgentState,
@@ -544,19 +592,41 @@ async fn ensure_daemon_running<R: Runtime>(
         return Err("Atomic Chat is shutting down".into());
     }
 
+    let state_dir = resolve_state_dir(app);
+    let env_cfg = environment::load_environment(&state_dir);
+
+    // Remote Proxmox VM target: connect directly to the configured remote daemon.
+    if env_cfg.target == environment::AgentTargetKind::RemoteVm {
+        let base_url = normalize_remote_vm_url(&env_cfg.remote_vm.base_url)?;
+        let api_key = env_cfg.remote_vm.api_key.trim().to_string();
+        if api_key.is_empty() {
+            return Err("Remote Proxmox VM API key is not set. Open Agent Environment settings to configure it.".into());
+        }
+        return Ok((base_url, api_key));
+    }
+
+    let desired_fingerprint = env_cfg.sandbox_fingerprint();
+
     let mut guard = state.daemon.lock().await;
     if let Some(running) = guard.as_mut() {
-        match running.child.try_wait() {
-            Ok(None) => {
-                return Ok((running.base_url.clone(), running.api_key.clone()));
-            }
-            Ok(Some(status)) => {
-                log::warn!("[atomic-agent] daemon exited unexpectedly with {status}; restarting");
-                *guard = None;
-            }
-            Err(err) => {
-                log::warn!("[atomic-agent] daemon status check failed ({err}); restarting");
-                *guard = None;
+        if running.sandbox_fingerprint != desired_fingerprint {
+            log::info!("[atomic-agent] granted sandbox folders changed; restarting local sandbox daemon");
+            let _ = running.child.kill().await;
+            let _ = running.child.wait().await;
+            *guard = None;
+        } else {
+            match running.child.try_wait() {
+                Ok(None) => {
+                    return Ok((running.base_url.clone(), running.api_key.clone()));
+                }
+                Ok(Some(status)) => {
+                    log::warn!("[atomic-agent] daemon exited unexpectedly with {status}; restarting");
+                    *guard = None;
+                }
+                Err(err) => {
+                    log::warn!("[atomic-agent] daemon status check failed ({err}); restarting");
+                    *guard = None;
+                }
             }
         }
     }
@@ -565,33 +635,61 @@ async fn ensure_daemon_running<R: Runtime>(
         "Atomic Agent binary not found. Re-run ./scripts/install-kde-portable.sh to bundle atomic-agent, or install atomic-agent on PATH."
             .to_string()
     })?;
-    let state_dir = resolve_state_dir(app);
     std::fs::create_dir_all(&state_dir)
         .map_err(|e| format!("Failed to create Atomic Agent state dir {}: {e}", state_dir.display()))?;
+    environment::ensure_default_guard_md(&state_dir, write_owner_only)?;
+
+    // Ensure baseline security & capability config is written before launch.
+    let config_path = state_dir.join("config.json");
+    let existing_config = std::fs::read_to_string(&config_path).ok();
+    let merged_env_cfg =
+        environment::merge_environment_into_agent_config(existing_config.as_deref(), &env_cfg)?;
+    write_owner_only(&config_path, &merged_env_cfg)?;
 
     let port = pick_free_loopback_port()?;
     let api_key = generate_ephemeral_key();
     let base_url = format!("http://127.0.0.1:{port}");
-    let parent_pid = std::process::id().to_string();
 
-    let mut cmd = Command::new(&binary);
-    cmd.arg("serve")
-        .arg("--host")
-        .arg("127.0.0.1")
-        .arg("--port")
-        .arg(port.to_string())
-        .arg("--api-key-stdin")
-        .arg("--parent-pid")
-        .arg(&parent_pid)
-        .env("ATOMIC_AGENT_STATE_DIR", &state_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let bwrap = find_on_path("bwrap").ok_or_else(|| {
+            "bubblewrap (bwrap) is required for strict local Agent sandboxing. Install it with: sudo pacman -S bubblewrap"
+                .to_string()
+        })?;
+        let bwrap_args = environment::build_bwrap_args(&binary, &state_dir, &env_cfg.folders, port)?;
+        let mut c = Command::new(&bwrap);
+        c.args(&bwrap_args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        c
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let mut cmd = {
+        let parent_pid = std::process::id().to_string();
+        let mut c = Command::new(&binary);
+        c.arg("serve")
+            .arg("--host")
+            .arg("127.0.0.1")
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--api-key-stdin")
+            .arg("--parent-pid")
+            .arg(&parent_pid)
+            .env("ATOMIC_AGENT_STATE_DIR", &state_dir)
+            .env("ATOMIC_AGENT_SANDBOX", "workspace")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        c
+    };
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to launch {}: {e}", binary.display()))?;
+        .map_err(|e| format!("Failed to launch sandboxed Atomic Agent ({}): {e}", binary.display()))?;
 
     if let Some(mut stdin) = child.stdin.take() {
         let line = format!("{api_key}\n");
@@ -630,9 +728,9 @@ async fn ensure_daemon_running<R: Runtime>(
         if let Ok(Some(status)) = child.try_wait() {
             let err_output = stderr_tail.lock().await.trim().to_string();
             return Err(if err_output.is_empty() {
-                format!("Atomic Agent exited during startup ({status})")
+                format!("Sandboxed Atomic Agent exited during startup ({status})")
             } else {
-                format!("Atomic Agent exited during startup ({status}): {err_output}")
+                format!("Sandboxed Atomic Agent exited during startup ({status}): {err_output}")
             });
         }
         if let Ok(resp) = client.get(&health_url).send().await {
@@ -655,16 +753,18 @@ async fn ensure_daemon_running<R: Runtime>(
     }
 
     log::info!(
-        "[atomic-agent] daemon ready at {} (bin={}, state={})",
+        "[atomic-agent] local bwrap sandbox ready at {} (bin={}, state={}, mounts={})",
         base_url,
         binary.display(),
-        state_dir.display()
+        state_dir.display(),
+        env_cfg.folders.len()
     );
 
     *guard = Some(RunningDaemon {
         child,
         base_url: base_url.clone(),
         api_key: api_key.clone(),
+        sandbox_fingerprint: desired_fingerprint,
     });
 
     Ok((base_url, api_key))
@@ -706,6 +806,11 @@ pub async fn atomic_agent_status<R: Runtime>(
             "binaryPath": null,
             "stateDir": null,
             "version": null,
+            "target": "local_sandbox",
+            "bwrapAvailable": false,
+            "allowTurbo": false,
+            "defaultTurbo": false,
+            "remoteConfigured": false,
         }));
     }
 
@@ -713,7 +818,26 @@ pub async fn atomic_agent_status<R: Runtime>(
     {
         let binary = resolve_binary(&app);
         let state_dir = resolve_state_dir(&app);
-        let running = {
+        let env_cfg = environment::load_environment(&state_dir);
+        let bwrap_available = if cfg!(target_os = "linux") {
+            find_on_path("bwrap").is_some()
+        } else {
+            true
+        };
+        let remote_configured = !env_cfg.remote_vm.base_url.trim().is_empty()
+            && !env_cfg.remote_vm.api_key.trim().is_empty();
+
+        let running = if env_cfg.target == environment::AgentTargetKind::RemoteVm {
+            if let Ok(base_url) = normalize_remote_vm_url(&env_cfg.remote_vm.base_url) {
+                http_client(Some(2))
+                    .get(format!("{base_url}/health"))
+                    .send()
+                    .await
+                    .is_ok_and(|r| r.status().is_success())
+            } else {
+                false
+            }
+        } else {
             let mut guard = state.daemon.lock().await;
             if let Some(daemon) = guard.as_mut() {
                 matches!(daemon.child.try_wait(), Ok(None))
@@ -721,6 +845,7 @@ pub async fn atomic_agent_status<R: Runtime>(
                 false
             }
         };
+
         let version = if let Some(ref bin) = binary {
             Command::new(bin)
                 .arg("--version")
@@ -733,12 +858,25 @@ pub async fn atomic_agent_status<R: Runtime>(
         } else {
             None
         };
+
+        let available = match env_cfg.target {
+            environment::AgentTargetKind::LocalSandbox => binary.is_some() && bwrap_available,
+            environment::AgentTargetKind::RemoteVm => remote_configured,
+        };
+
         Ok(json!({
-            "available": binary.is_some(),
+            "available": available,
             "running": running,
             "binaryPath": binary.map(|p| p.to_string_lossy().to_string()),
             "stateDir": state_dir.to_string_lossy().to_string(),
             "version": version,
+            "target": env_cfg.target,
+            "bwrapAvailable": bwrap_available,
+            "allowTurbo": env_cfg.allows_turbo(),
+            "defaultTurbo": env_cfg.defaults_to_turbo(),
+            "remoteConfigured": remote_configured,
+            "remoteVmName": env_cfg.remote_vm.name,
+            "sandboxWorkspace": state_dir.join("workspace").to_string_lossy().to_string(),
         }))
     }
 }
@@ -760,25 +898,155 @@ pub async fn atomic_agent_sync_provider<R: Runtime>(
         let state_dir = resolve_state_dir(&app);
         std::fs::create_dir_all(&state_dir)
             .map_err(|e| format!("Failed to create Atomic Agent state dir: {e}"))?;
+        let env_cfg = environment::load_environment(&state_dir);
 
+        // Remote Proxmox VM target: push config + secret + active LLM over HTTP.
+        if env_cfg.target == environment::AgentTargetKind::RemoteVm {
+            let base_url = normalize_remote_vm_url(&env_cfg.remote_vm.base_url)?;
+            let token = env_cfg.remote_vm.api_key.trim().to_string();
+            if token.is_empty() {
+                return Err("Remote Proxmox VM API key is not set.".into());
+            }
+
+            // If the user selected local Ollama and configured a LAN-reachable
+            // Ollama URL for the Proxmox VM, substitute it automatically.
+            let mut remote_req = request.clone();
+            if remote_req.provider_id.eq_ignore_ascii_case("ollama")
+                || is_loopback_url(&remote_req.base_url)
+            {
+                let lan_ollama = env_cfg.remote_vm.ollama_base_url.trim();
+                if !lan_ollama.is_empty() {
+                    remote_req.base_url = lan_ollama.to_string();
+                } else if is_loopback_url(&remote_req.base_url) {
+                    return Err(
+                        "Cannot use localhost Ollama on a remote Proxmox VM unless you set 'Ollama LAN URL' in Agent Environment settings (or select a Cloud model)."
+                            .into(),
+                    );
+                }
+            }
+
+            let client = http_client(Some(15));
+            let cfg_get = client
+                .get(format!("{base_url}/api/config"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| format!("Failed to reach Proxmox VM at {base_url}: {e}"))?;
+            if !cfg_get.status().is_success() {
+                let status = cfg_get.status();
+                let body = cfg_get.text().await.unwrap_or_default();
+                return Err(format!("Proxmox VM config read failed (HTTP {status}): {body}"));
+            }
+            let cfg_json: Value = cfg_get
+                .json()
+                .await
+                .map_err(|e| format!("Invalid config JSON from Proxmox VM: {e}"))?;
+            let existing_str = cfg_json
+                .get("config")
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "{}".to_string());
+            let expect_sha = cfg_json
+                .get("sha256")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+
+            let (with_provider, entry_id, env_var) =
+                merge_provider_into_config(Some(&existing_str), &remote_req)?;
+            let merged_str =
+                environment::merge_environment_into_agent_config(Some(&with_provider), &env_cfg)?;
+            let merged_val: Value = serde_json::from_str(&merged_str)
+                .map_err(|e| format!("Failed to parse merged remote config: {e}"))?;
+
+            let mut put_body = json!({ "config": merged_val });
+            if let Some(sha) = expect_sha {
+                put_body["expectSha256"] = json!(sha);
+            }
+            let cfg_put = client
+                .put(format!("{base_url}/api/config"))
+                .bearer_auth(&token)
+                .json(&put_body)
+                .send()
+                .await
+                .map_err(|e| format!("Failed to update Proxmox VM config: {e}"))?;
+            if !cfg_put.status().is_success() {
+                let status = cfg_put.status();
+                let body = cfg_put.text().await.unwrap_or_default();
+                return Err(format!("Proxmox VM rejected config update (HTTP {status}): {body}"));
+            }
+
+            if let (Some(ref key_name), Some(ref key_val)) = (&env_var, &remote_req.api_key) {
+                let trimmed = key_val.trim();
+                if !trimmed.is_empty() {
+                    let _ = client
+                        .put(format!("{base_url}/api/secrets/{key_name}"))
+                        .bearer_auth(&token)
+                        .json(&json!({ "value": trimmed }))
+                        .send()
+                        .await;
+                }
+            }
+            if !env_cfg.github_token.trim().is_empty() {
+                let _ = client
+                    .put(format!("{base_url}/api/secrets/GITHUB_TOKEN"))
+                    .bearer_auth(&token)
+                    .json(&json!({ "value": env_cfg.github_token.trim() }))
+                    .send()
+                    .await;
+            }
+
+            let resp = client
+                .post(format!("{base_url}/api/llm/active"))
+                .bearer_auth(&token)
+                .json(&json!({
+                    "providerId": entry_id,
+                    "model": remote_req.model,
+                }))
+                .send()
+                .await
+                .map_err(|e| format!("Failed to switch Proxmox VM active model: {e}"))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body = resp.text().await.unwrap_or_default();
+                return Err(format!(
+                    "Proxmox VM rejected model switch (HTTP {status}): {body}"
+                ));
+            }
+
+            return Ok(json!({
+                "providerId": entry_id,
+                "model": remote_req.model,
+            }));
+        }
+
+        // Local Strict Sandbox target: write config.json, guard.md, and .env inside state_dir.
+        environment::ensure_default_guard_md(&state_dir, write_owner_only)?;
         let config_path = state_dir.join("config.json");
         let existing_config = std::fs::read_to_string(&config_path).ok();
-        let (next_config, entry_id, env_var) =
+        let (with_provider, entry_id, env_var) =
             merge_provider_into_config(existing_config.as_deref(), &request)?;
+        let next_config =
+            environment::merge_environment_into_agent_config(Some(&with_provider), &env_cfg)?;
         write_owner_only(&config_path, &next_config)?;
 
+        let dotenv_path = state_dir.join(".env");
+        let mut next_env = std::fs::read_to_string(&dotenv_path).unwrap_or_default();
+        let mut env_changed = false;
         if let (Some(ref key_name), Some(ref key_val)) = (&env_var, &request.api_key) {
             let trimmed = key_val.trim();
             if !trimmed.is_empty() {
-                let dotenv_path = state_dir.join(".env");
-                let existing_env = std::fs::read_to_string(&dotenv_path).unwrap_or_default();
-                let next_env = upsert_dotenv_content(&existing_env, key_name, trimmed);
-                write_owner_only(&dotenv_path, &next_env)?;
+                next_env = upsert_dotenv_content(&next_env, key_name, trimmed);
+                env_changed = true;
             }
         }
+        if !env_cfg.github_token.trim().is_empty() {
+            next_env = upsert_dotenv_content(&next_env, "GITHUB_TOKEN", env_cfg.github_token.trim());
+            env_changed = true;
+        }
+        if env_changed {
+            write_owner_only(&dotenv_path, &next_env)?;
+        }
 
-        // If the daemon is already up, push the secret and active provider live so
-        // no restart is needed. If it isn't up yet, starting it next will read config.json + .env.
+        // If the local daemon is already up, push the secret and active provider live.
         let running = {
             let mut guard = state.daemon.lock().await;
             if let Some(daemon) = guard.as_mut() {
@@ -805,6 +1073,14 @@ pub async fn atomic_agent_sync_provider<R: Runtime>(
                         .send()
                         .await;
                 }
+            }
+            if !env_cfg.github_token.trim().is_empty() {
+                let _ = client
+                    .put(format!("{base_url}/api/secrets/GITHUB_TOKEN"))
+                    .bearer_auth(&token)
+                    .json(&json!({ "value": env_cfg.github_token.trim() }))
+                    .send()
+                    .await;
             }
 
             let active_url = format!("{base_url}/api/llm/active");
@@ -850,6 +1126,10 @@ pub async fn atomic_agent_set_mode<R: Runtime>(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        let state_dir = resolve_state_dir(&app);
+        let env_cfg = environment::load_environment(&state_dir);
+        environment::enforce_mode_policy(&mode, env_cfg.allows_turbo())?;
+
         let (base_url, token) = ensure_daemon_running(&app, &state).await?;
         let client = http_client(Some(10));
         let mut body = json!({ "mode": mode });
@@ -952,6 +1232,52 @@ pub async fn atomic_agent_subscribe_events<R: Runtime>(
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn stage_image_attachments(
+    state_dir: &Path,
+    attachments: &[TurnImageAttachment],
+) -> Vec<String> {
+    use base64::Engine as _;
+    const MAX_IMAGES: usize = 4;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    if attachments.is_empty() {
+        return Vec::new();
+    }
+    let attach_dir = state_dir.join("workspace").join(".attachments");
+    if std::fs::create_dir_all(&attach_dir).is_err() {
+        return Vec::new();
+    }
+
+    let mut sandbox_paths = Vec::new();
+    for (idx, item) in attachments.iter().take(MAX_IMAGES).enumerate() {
+        let Some((_, b64)) = item.data_url.split_once("base64,") else {
+            continue;
+        };
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+            continue;
+        };
+        if bytes.is_empty() || bytes.len() > MAX_BYTES {
+            continue;
+        }
+        let ext = match item.mime_type.to_ascii_lowercase().as_str() {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            _ => "jpg",
+        };
+        let file_name = format!("img-{}-{idx}.{ext}", uuid::Uuid::new_v4());
+        let host_path = attach_dir.join(&file_name);
+        if std::fs::write(&host_path, &bytes).is_ok() {
+            sandbox_paths.push(format!(
+                "{}/.attachments/{file_name}",
+                environment::SANDBOX_WORKSPACE_DIR
+            ));
+        }
+    }
+    sandbox_paths
+}
+
 #[tauri::command]
 pub async fn atomic_agent_run_turn<R: Runtime>(
     app: AppHandle<R>,
@@ -967,6 +1293,8 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        let state_dir = resolve_state_dir(&app);
+        let env_cfg = environment::load_environment(&state_dir);
         let (base_url, token) = ensure_daemon_running(&app, &state).await?;
 
         let cancel = CancellationToken::new();
@@ -984,18 +1312,41 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
             }
         }
 
+        let mut composed_message = request.message.clone();
+        if !request.attachments.is_empty()
+            && env_cfg.target == environment::AgentTargetKind::LocalSandbox
+        {
+            let staged = stage_image_attachments(&state_dir, &request.attachments);
+            if !staged.is_empty() {
+                let refs = staged
+                    .iter()
+                    .map(|p| format!("- {p}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                composed_message.push_str(&format!(
+                    "\n\n[Attached images saved in workspace — inspect them with vision.describe:\n{refs}]"
+                ));
+            }
+        }
+
         let mut payload = json!({
             "model": "atomic-agent",
             "stream": true,
             "stream_options": { "include_usage": true },
-            "messages": [{ "role": "user", "content": request.message }],
+            "messages": [{ "role": "user", "content": composed_message }],
         });
         if let Some(ref sid) = request.session_id {
             if !sid.trim().is_empty() {
                 payload["session_id"] = json!(sid);
             }
         }
-        if let Some(ref cwd) = request.working_dir {
+        if env_cfg.target == environment::AgentTargetKind::LocalSandbox {
+            let safe_cwd = environment::resolve_sandbox_working_dir(
+                request.working_dir.as_deref(),
+                &env_cfg.folders,
+            );
+            payload["working_dir"] = json!(safe_cwd);
+        } else if let Some(ref cwd) = request.working_dir {
             if !cwd.trim().is_empty() {
                 payload["working_dir"] = json!(cwd);
             }
@@ -1427,6 +1778,284 @@ pub async fn atomic_agent_restore_file<R: Runtime>(
 pub async fn atomic_agent_stop(state: State<'_, AtomicAgentState>) -> Result<(), String> {
     kill_daemon(&state).await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn atomic_agent_get_environment<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Value, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        return Ok(json!({
+            "target": "local_sandbox",
+            "folders": [],
+            "capabilities": {
+                "browser": false,
+                "subagents": false,
+                "github": false,
+                "lsp": false,
+                "webSearch": false
+            },
+            "remoteVm": {
+                "name": "Proxmox Sandbox VM",
+                "baseUrl": "",
+                "hasApiKey": false,
+                "allowTurbo": true,
+                "defaultTurbo": true,
+                "ollamaBaseUrl": ""
+            },
+            "hasGithubToken": false,
+            "guardOnFailure": "ask",
+            "allowTurbo": false,
+            "defaultTurbo": false,
+            "bwrapAvailable": false,
+            "sandboxWorkspacePath": ""
+        }));
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let state_dir = resolve_state_dir(&app);
+        let cfg = environment::load_environment(&state_dir);
+        let bwrap_available = if cfg!(target_os = "linux") {
+            find_on_path("bwrap").is_some()
+        } else {
+            true
+        };
+        let view = cfg.to_public_view(&state_dir, bwrap_available);
+        serde_json::to_value(view).map_err(|e| format!("Failed to serialize environment: {e}"))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_save_environment<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AtomicAgentState>,
+    request: environment::SaveAgentEnvironmentRequest,
+) -> Result<Value, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, request);
+        return Err("Atomic Agent environment settings are available on desktop only".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let state_dir = resolve_state_dir(&app);
+        let existing = environment::load_environment(&state_dir);
+        let portable_root = std::env::var("ATOMIC_CHAT_PORTABLE_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
+        let home_dir = std::env::var_os("HOME").map(PathBuf::from);
+
+        let mut validated_folders: Vec<environment::GrantedFolder> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for folder in &request.folders {
+            let canonical = environment::validate_granted_folder(
+                &folder.path,
+                &state_dir,
+                portable_root.as_deref(),
+                home_dir.as_deref(),
+            )?;
+            let canon_str = canonical.to_string_lossy().to_string();
+            if seen.insert(canon_str.clone()) {
+                validated_folders.push(environment::GrantedFolder {
+                    path: canon_str,
+                    access: folder.access,
+                });
+            }
+        }
+
+        let next_remote_key = if request.clear_remote_api_key {
+            String::new()
+        } else if !request.remote_vm.api_key.trim().is_empty() {
+            request.remote_vm.api_key.trim().to_string()
+        } else {
+            existing.remote_vm.api_key.clone()
+        };
+
+        let next_github_token = if request.clear_github_token {
+            String::new()
+        } else if !request.github_token.trim().is_empty() {
+            request.github_token.trim().to_string()
+        } else {
+            existing.github_token.clone()
+        };
+
+        let next_cfg = environment::AgentEnvironmentConfig {
+            target: request.target,
+            folders: validated_folders,
+            capabilities: request.capabilities,
+            remote_vm: environment::RemoteVmConfig {
+                name: if request.remote_vm.name.trim().is_empty() {
+                    "Proxmox Sandbox VM".to_string()
+                } else {
+                    request.remote_vm.name.trim().to_string()
+                },
+                base_url: request.remote_vm.base_url.trim().trim_end_matches('/').to_string(),
+                api_key: next_remote_key,
+                allow_turbo: request.remote_vm.allow_turbo,
+                default_turbo: request.remote_vm.default_turbo,
+                ollama_base_url: request
+                    .remote_vm
+                    .ollama_base_url
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string(),
+            },
+            github_token: next_github_token.clone(),
+            guard_on_failure: environment::normalize_guard_on_failure(&request.guard_on_failure),
+        };
+
+        let target_changed = existing.target != next_cfg.target;
+        let mounts_changed = existing.sandbox_fingerprint() != next_cfg.sandbox_fingerprint();
+        let caps_changed = existing.capabilities != next_cfg.capabilities
+            || existing.guard_on_failure != next_cfg.guard_on_failure
+            || existing.github_token != next_cfg.github_token;
+
+        environment::save_environment(&state_dir, &next_cfg, write_owner_only)?;
+        environment::ensure_default_guard_md(&state_dir, write_owner_only)?;
+
+        // Update local config.json and optional GITHUB_TOKEN in .env.
+        let config_path = state_dir.join("config.json");
+        let existing_config = std::fs::read_to_string(&config_path).ok();
+        let merged =
+            environment::merge_environment_into_agent_config(existing_config.as_deref(), &next_cfg)?;
+        write_owner_only(&config_path, &merged)?;
+
+        let dotenv_path = state_dir.join(".env");
+        if !next_github_token.is_empty() {
+            let existing_env = std::fs::read_to_string(&dotenv_path).unwrap_or_default();
+            let updated_env = upsert_dotenv_content(&existing_env, "GITHUB_TOKEN", &next_github_token);
+            write_owner_only(&dotenv_path, &updated_env)?;
+        } else if request.clear_github_token && dotenv_path.exists() {
+            let existing_env = std::fs::read_to_string(&dotenv_path).unwrap_or_default();
+            let updated_env = remove_dotenv_key(&existing_env, "GITHUB_TOKEN");
+            write_owner_only(&dotenv_path, &updated_env)?;
+        }
+
+        // Restart managed local sandbox daemon when switching target, folders, or capabilities.
+        if target_changed || mounts_changed || caps_changed {
+            kill_daemon(&state).await;
+        }
+
+        let bwrap_available = if cfg!(target_os = "linux") {
+            find_on_path("bwrap").is_some()
+        } else {
+            true
+        };
+        let view = next_cfg.to_public_view(&state_dir, bwrap_available);
+        serde_json::to_value(view).map_err(|e| format!("Failed to serialize environment: {e}"))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_test_remote_vm<R: Runtime>(
+    app: AppHandle<R>,
+    base_url: String,
+    api_key: Option<String>,
+) -> Result<Value, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, base_url, api_key);
+        return Err("Atomic Agent is available on desktop only".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let normalized = normalize_remote_vm_url(&base_url)?;
+        let token = match api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(k) => k.to_string(),
+            None => {
+                let state_dir = resolve_state_dir(&app);
+                environment::load_environment(&state_dir)
+                    .remote_vm
+                    .api_key
+                    .trim()
+                    .to_string()
+            }
+        };
+
+        let client = http_client(Some(8));
+        let health_resp = client
+            .get(format!("{normalized}/health"))
+            .send()
+            .await
+            .map_err(|e| format!("Cannot reach {normalized}/health: {e}"))?;
+        if !health_resp.status().is_success() {
+            return Err(format!(
+                "Remote server health check failed (HTTP {})",
+                health_resp.status()
+            ));
+        }
+        let health_json: Value = health_resp.json().await.unwrap_or_else(|_| json!({}));
+
+        if token.is_empty() {
+            return Ok(json!({
+                "ok": false,
+                "reachable": true,
+                "authenticated": false,
+                "message": "Server is reachable, but API key is empty.",
+                "health": health_json,
+            }));
+        }
+
+        let auth_resp = client
+            .get(format!("{normalized}/api/coding-mode"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .map_err(|e| format!("Auth check failed: {e}"))?;
+        let authenticated = auth_resp.status().is_success();
+        Ok(json!({
+            "ok": authenticated,
+            "reachable": true,
+            "authenticated": authenticated,
+            "message": if authenticated {
+                "Connected and authenticated with remote Atomic Agent VM."
+            } else {
+                "Reachable, but API key was rejected (HTTP 401/403)."
+            },
+            "health": health_json,
+        }))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_get_guard_rules<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<String, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        return Ok(environment::default_guard_md());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let state_dir = resolve_state_dir(&app);
+        Ok(environment::load_guard_md(&state_dir))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_save_guard_rules<R: Runtime>(
+    app: AppHandle<R>,
+    content: String,
+) -> Result<(), String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, content);
+        return Err("Guard rules are available on desktop only".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let state_dir = resolve_state_dir(&app);
+        environment::save_guard_md(&state_dir, &content, write_owner_only)
+    }
 }
 
 #[cfg(test)]

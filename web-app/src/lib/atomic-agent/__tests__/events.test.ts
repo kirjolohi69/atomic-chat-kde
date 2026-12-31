@@ -4,16 +4,68 @@ import {
   buildSyncProviderPayload,
   createEmptyAssistantMessage,
   mapApprovalModeToCodingMode,
+  partitionAgentAttachments,
   sessionPayloadToUiMessages,
   type AtomicAgentTurnDraft,
 } from '../events'
 
 describe('atomic-agent events & config helpers', () => {
-  it('maps approval + plan modes to Atomic Agent coding modes', () => {
+  it('enforces no Turbo locally and allows Turbo only on isolated VM targets', () => {
     expect(mapApprovalModeToCodingMode('manual', false)).toBe('default')
     expect(mapApprovalModeToCodingMode('auto', false)).toBe('auto')
-    expect(mapApprovalModeToCodingMode('full', false)).toBe('bypass')
+    // Local sessions cap skip/full at `auto` — never `bypass` (Turbo).
+    expect(mapApprovalModeToCodingMode('skip', false)).toBe('auto')
+    expect(mapApprovalModeToCodingMode('full', false)).toBe('auto')
     expect(mapApprovalModeToCodingMode('full', true)).toBe('plan')
+
+    // Isolated Remote VM target allows Turbo and honors defaultTurbo.
+    expect(
+      mapApprovalModeToCodingMode('skip', false, { allowTurbo: true })
+    ).toBe('bypass')
+    expect(
+      mapApprovalModeToCodingMode(undefined, false, {
+        allowTurbo: true,
+        defaultTurbo: true,
+      })
+    ).toBe('bypass')
+    expect(
+      mapApprovalModeToCodingMode('manual', false, {
+        allowTurbo: true,
+        defaultTurbo: true,
+      })
+    ).toBe('default')
+  })
+
+  it('partitions multimodal attachments according to vision capability and skips unsupported audio/video', () => {
+    const files = [
+      {
+        name: 'screenshot.png',
+        mediaType: 'image/png',
+        url: 'data:image/png;base64,iVBORw0KGgo=',
+      },
+      {
+        name: 'clip.mp4',
+        mediaType: 'video/mp4',
+        url: 'data:video/mp4;base64,AAAA',
+      },
+      {
+        name: 'notes.txt',
+        mediaType: 'text/plain',
+        url: '',
+        inlineContent: 'hello world',
+      },
+    ]
+
+    const withVision = partitionAgentAttachments(files, true)
+    expect(withVision.images).toHaveLength(1)
+    expect(withVision.images[0].name).toBe('screenshot.png')
+    expect(withVision.inlineNotes).toHaveLength(1)
+    expect(withVision.warnings).toHaveLength(1)
+    expect(withVision.warnings[0]).toContain('clip.mp4')
+
+    const withoutVision = partitionAgentAttachments(files, false)
+    expect(withoutVision.images).toHaveLength(0)
+    expect(withoutVision.warnings).toHaveLength(2)
   })
 
   it('builds a provider sync payload from Ollama and Cloud providers', () => {

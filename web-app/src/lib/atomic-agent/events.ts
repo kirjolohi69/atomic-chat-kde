@@ -63,12 +63,87 @@ export type AtomicAgentTurnDraft = {
 
 export function mapApprovalModeToCodingMode(
   approvalMode: 'manual' | 'skip' | 'auto' | 'full' | undefined,
-  planMode: boolean
+  planMode: boolean,
+  options?: { allowTurbo?: boolean; defaultTurbo?: boolean }
 ): AtomicAgentCodingMode {
   if (planMode) return 'plan'
-  if (approvalMode === 'skip' || approvalMode === 'full') return 'bypass'
+  const allowTurbo = options?.allowTurbo === true
+  if (approvalMode === 'skip' || approvalMode === 'full') {
+    // Local sessions NEVER enter Turbo (`bypass`); they cap at `auto`
+    // (auto-edit inside explicitly granted RW folders while still asking on
+    // shell/external actions). Only isolated VM targets may enter `bypass`.
+    return allowTurbo ? 'bypass' : 'auto'
+  }
+  if (approvalMode === undefined && allowTurbo && options?.defaultTurbo) {
+    return 'bypass'
+  }
   if (approvalMode === 'auto') return 'auto'
   return 'default'
+}
+
+export type PartitionedAgentAttachments = {
+  images: Array<{ name: string; dataUrl: string; mimeType: string }>
+  inlineNotes: string[]
+  warnings: string[]
+}
+
+/**
+ * Partition composer attachments by modality against the selected model's
+ * declared capabilities (e.g. text + images on vision models like Mistral 5
+ * Nano, skipping unsupported audio/video with a clear warning).
+ */
+export function partitionAgentAttachments(
+  files:
+    | ReadonlyArray<{
+        name: string
+        mediaType?: string
+        url?: string
+        inlineContent?: string
+      }>
+    | undefined,
+  supportsVision: boolean
+): PartitionedAgentAttachments {
+  const images: PartitionedAgentAttachments['images'] = []
+  const inlineNotes: string[] = []
+  const warnings: string[] = []
+  if (!files || files.length === 0) {
+    return { images, inlineNotes, warnings }
+  }
+
+  for (const file of files) {
+    const media = (file.mediaType ?? '').toLowerCase()
+    if (media.startsWith('image/')) {
+      if (!supportsVision) {
+        warnings.push(
+          `Skipped image "${file.name}" because the selected model does not have Vision enabled.`
+        )
+        continue
+      }
+      if (file.url && file.url.startsWith('data:image/')) {
+        images.push({
+          name: file.name || 'image.png',
+          dataUrl: file.url,
+          mimeType: media,
+        })
+      }
+      continue
+    }
+    if (media.startsWith('audio/') || media.startsWith('video/')) {
+      warnings.push(
+        `Skipped "${file.name}" (${media}): Agent mode currently supports text, documents, and images (audio/video input is not supported by this model).`
+      )
+      continue
+    }
+    if (file.inlineContent) {
+      inlineNotes.push(
+        `Attached file "${file.name}":\n\`\`\`\n${file.inlineContent}\n\`\`\``
+      )
+    } else if (file.name) {
+      inlineNotes.push(`Attached file: ${file.name}`)
+    }
+  }
+
+  return { images, inlineNotes, warnings }
 }
 
 export function buildSyncProviderPayload(

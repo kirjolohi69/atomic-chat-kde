@@ -188,6 +188,7 @@ import { VOICE_ACTIVE_PHASES } from '@/constants/voice'
 import { ttftPreBegin } from '@/lib/ttft-timing'
 import { ModelFactory } from '@/lib/model-factory'
 import { AgentApprovalModeSelect } from '@/containers/AgentApprovalModeSelect'
+import { useAtomicAgentStore } from '@/stores/atomic-agent-store'
 import { ToolsHub, type ToolsLocation } from './ToolsHub'
 import { useTaskSkills } from '@/hooks/useTaskSkills'
 import { useToolAvailable } from '@/hooks/useToolAvailable'
@@ -537,11 +538,37 @@ const ChatInput = memo(function ChatInput({
     return options
   }, [recent, agentSkillSlashQuery, agentSkills, packageCommands])
   const isDraftComposer = initialMessage || (mode === 'agent' && !threadId)
-  const approvalMode = useAgentMode((state) =>
-    isDraftComposer || (!threadId && !currentThreadId)
-      ? state.getDraftApprovalMode(modeKey)
-      : (state.approvalModes[modeKey] ?? 'manual')
+  const agentAllowTurbo = useAtomicAgentStore((s) =>
+    Boolean(s.environment?.allowTurbo ?? s.status?.allowTurbo)
   )
+  const agentDefaultTurbo = useAtomicAgentStore((s) =>
+    Boolean(s.environment?.defaultTurbo ?? s.status?.defaultTurbo)
+  )
+  const explicitApprovalMode = useAgentMode((state) =>
+    state.approvalModes[modeKey]
+  )
+  const approvalMode = useAgentMode((state) => {
+    if (isDraftComposer || (!threadId && !currentThreadId)) {
+      if (
+        mode === 'agent' &&
+        !explicitApprovalMode &&
+        agentAllowTurbo &&
+        agentDefaultTurbo
+      ) {
+        return 'skip'
+      }
+      return state.getDraftApprovalMode(modeKey)
+    }
+    if (
+      mode === 'agent' &&
+      state.approvalModes[modeKey] === undefined &&
+      agentAllowTurbo &&
+      agentDefaultTurbo
+    ) {
+      return 'skip'
+    }
+    return state.approvalModes[modeKey] ?? 'manual'
+  })
   const setPlanMode = useAgentMode((state) => state.setPlanMode)
   const chooseApprovalMode = useAgentMode((state) => state.chooseApprovalMode)
 
@@ -4272,17 +4299,51 @@ const ChatInput = memo(function ChatInput({
                     manualDescription={t(
                       'chat:agentApprovals.manualDescription'
                     )}
-                    skipSelectedLabel={t('chat:agentApprovals.skipSelected')}
-                    skipLabel={t('chat:agentApprovals.skip')}
-                    skipDescription={t('chat:agentApprovals.skipDescription')}
-                    skipConfirmTitle={t('chat:agentApprovals.skipConfirmTitle')}
-                    skipConfirmBody={t('chat:agentApprovals.skipConfirmBody')}
+                    skipSelectedLabel={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'Turbo (VM)'
+                          : 'Auto-Edit'
+                        : t('chat:agentApprovals.skipSelected')
+                    }
+                    skipLabel={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'Turbo (Isolated VM)'
+                          : 'Auto-Edit (Sandbox)'
+                        : t('chat:agentApprovals.skip')
+                    }
+                    skipDescription={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'Auto-approves commands and file edits inside your isolated remote VM without prompting (like Antigravity cloud sessions).'
+                          : 'Auto-approves file edits inside granted folders only. Shell commands and external actions still ask for approval (Turbo is disabled locally).'
+                        : t('chat:agentApprovals.skipDescription')
+                    }
+                    skipConfirmTitle={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'Enable Turbo mode on remote VM?'
+                          : 'Enable Auto-Edit inside sandbox?'
+                        : t('chat:agentApprovals.skipConfirmTitle')
+                    }
+                    skipConfirmBody={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'The agent will run commands and edit files inside your isolated remote VM without asking for approval. Local host files stay unmounted.'
+                          : 'The agent can edit files inside its private workspace and your explicitly granted Read-Write folders without prompting. Shell commands still require approval; Turbo is only available on an isolated VM.'
+                        : t('chat:agentApprovals.skipConfirmBody')
+                    }
                     skipConfirmCancel={t(
                       'chat:agentApprovals.skipConfirmCancel'
                     )}
-                    skipConfirmAccept={t(
-                      'chat:agentApprovals.skipConfirmAccept'
-                    )}
+                    skipConfirmAccept={
+                      mode === 'agent'
+                        ? agentAllowTurbo
+                          ? 'Enable Turbo'
+                          : 'Enable Auto-Edit'
+                        : t('chat:agentApprovals.skipConfirmAccept')
+                    }
                   />
                   {/* //! Browse (Chrome) button — temporarily hidden
                 {mode !== 'agent' && hasJanBrowserMCPConfig && modelSupportsBrowser && (

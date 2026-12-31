@@ -347,6 +347,11 @@ pub fn run() {
         core::atomic_agent::atomic_agent_get_session,
         core::atomic_agent::atomic_agent_restore_file,
         core::atomic_agent::atomic_agent_stop,
+        core::atomic_agent::atomic_agent_get_environment,
+        core::atomic_agent::atomic_agent_save_environment,
+        core::atomic_agent::atomic_agent_test_remote_vm,
+        core::atomic_agent::atomic_agent_get_guard_rules,
+        core::atomic_agent::atomic_agent_save_guard_rules,
         // HTML artifact preview (served via the artifact:// protocol)
         core::artifact::set_artifact_html,
         core::artifact::clear_artifact_html,
@@ -569,6 +574,11 @@ pub fn run() {
         core::atomic_agent::atomic_agent_get_session,
         core::atomic_agent::atomic_agent_restore_file,
         core::atomic_agent::atomic_agent_stop,
+        core::atomic_agent::atomic_agent_get_environment,
+        core::atomic_agent::atomic_agent_save_environment,
+        core::atomic_agent::atomic_agent_test_remote_vm,
+        core::atomic_agent::atomic_agent_get_guard_rules,
+        core::atomic_agent::atomic_agent_save_guard_rules,
         // HTML artifact preview (served via the artifact:// protocol)
         core::artifact::set_artifact_html,
         core::artifact::clear_artifact_html,

@@ -13,6 +13,7 @@ import { ConversationTabs } from '@/containers/ConversationTabs'
 import ConversationHeader from '@/components/ConversationHeader'
 import { TaskWorkspacePicker } from '@/containers/TaskWorkspacePicker'
 import { AgentWorkspaceLayout } from '@/containers/AgentWorkspaceLayout'
+import { AtomicAgentEnvironmentBadge } from '@/containers/atomicAgent/AtomicAgentEnvironmentDialog'
 import { useAgentMode } from '@/hooks/useAgentMode'
 import { useServiceHub } from '@/hooks/useServiceHub'
 import { useTranslation } from '@/i18n/react-i18next-compat'
@@ -57,7 +58,14 @@ export function ConversationHome({
     >
       <div className="chat-home flex h-full w-full min-w-0 flex-col">
         <ConversationHeader mode={piAgent ? 'agent' : 'chat'}>
-          {!project && <ConversationTabs mode={piAgent ? 'agent' : 'chat'} />}
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="min-w-0">
+              {!project && (
+                <ConversationTabs mode={piAgent ? 'agent' : 'chat'} />
+              )}
+            </div>
+            {piAgent && <AtomicAgentEnvironmentBadge />}
+          </div>
         </ConversationHeader>
         <ChatStart projectName={project?.name} agent={piAgent}>
           {children}

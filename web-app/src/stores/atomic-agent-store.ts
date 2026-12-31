@@ -20,6 +20,7 @@ import {
   buildSyncProviderPayload,
   createEmptyAssistantMessage,
   mapApprovalModeToCodingMode,
+  partitionAgentAttachments,
   sessionPayloadToUiMessages,
   type AtomicAgentApprovalRequest,
   type AtomicAgentPlanItem,
@@ -30,16 +31,20 @@ import {
   atomicAgentStatus,
   cancelAtomicAgentTurn,
   compactAtomicAgent,
+  getAtomicAgentEnvironment,
   getAtomicAgentSession,
   resolveAtomicAgentApproval,
   runAtomicAgentTurn,
+  saveAtomicAgentEnvironment,
   setAtomicAgentMode,
   steerAtomicAgent,
   submitAtomicAgentShellSecret,
   subscribeAtomicAgentEvents,
   syncAtomicAgentProvider,
+  type AgentEnvironmentPublicView,
   type AtomicAgentStatus,
   type AtomicAgentStreamEnvelope,
+  type SaveAgentEnvironmentRequest,
 } from '@/services/atomic-agent/tauri'
 
 export type AtomicAgentThreadView = {
@@ -69,6 +74,7 @@ export const emptyAtomicAgentView: AtomicAgentThreadView = {
 
 type AtomicAgentStoreState = {
   status: AtomicAgentStatus | null
+  environment: AgentEnvironmentPublicView | null
   eventsSubscribed: boolean
   threads: Record<string, AtomicAgentThreadView>
   sessionToThread: Record<string, string>
@@ -77,6 +83,7 @@ type AtomicAgentStoreState = {
 
 export const useAtomicAgentStore = create<AtomicAgentStoreState>(() => ({
   status: null,
+  environment: null,
   eventsSubscribed: false,
   threads: {},
   sessionToThread: {},
@@ -252,7 +259,10 @@ async function persistUiMessageToThread(threadId: string, message: UIMessage) {
 
 export async function connectAtomicAgentThread(threadId: string): Promise<void> {
   useAtomicAgentStore.setState({ activeThreadId: threadId })
-  const status = await refreshAtomicAgentStatus()
+  const [status] = await Promise.all([
+    refreshAtomicAgentStatus(),
+    refreshAtomicAgentEnvironment(),
+  ])
   const existingView = useAtomicAgentStore.getState().threads[threadId]
   const savedSessionId =
     existingView?.sessionId ?? getStoredAtomicSessionId(threadId)
@@ -308,30 +318,41 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
   }
 }
 
-function formatPromptWithFiles(
-  text: string,
-  files?: InitialMessageFile[]
-): string {
-  if (!files || files.length === 0) return text
-  const notes: string[] = []
-  for (const file of files) {
-    if (file.inlineContent) {
-      notes.push(`Attached file "${file.name}":\n\`\`\`\n${file.inlineContent}\n\`\`\``)
-    } else if (file.name) {
-      notes.push(`Attached file: ${file.name}`)
-    }
+export async function refreshAtomicAgentEnvironment(): Promise<AgentEnvironmentPublicView | null> {
+  try {
+    const env = await getAtomicAgentEnvironment()
+    useAtomicAgentStore.setState({ environment: env })
+    return env
+  } catch {
+    return null
   }
-  if (notes.length === 0) return text
-  return `${text}\n\n${notes.join('\n\n')}`.trim()
+}
+
+export async function saveAtomicAgentEnvironmentAndRefresh(
+  request: SaveAgentEnvironmentRequest
+): Promise<AgentEnvironmentPublicView> {
+  const updated = await saveAtomicAgentEnvironment(request)
+  useAtomicAgentStore.setState({ environment: updated })
+  await refreshAtomicAgentStatus()
+  const activeThreadId = useAtomicAgentStore.getState().activeThreadId
+  if (activeThreadId) {
+    void syncAtomicAgentCodingMode(activeThreadId)
+  }
+  return updated
 }
 
 export async function syncAtomicAgentCodingMode(threadId: string) {
-  const status = useAtomicAgentStore.getState().status
+  const { status, environment } = useAtomicAgentStore.getState()
   if (!status?.available) return
   const modes = useAgentMode.getState()
-  const approvalMode = modes.approvalModes[threadId] ?? 'manual'
+  const explicitApproval = modes.approvalModes[threadId]
   const planMode = Boolean(modes.planModes[threadId])
-  const codingMode = mapApprovalModeToCodingMode(approvalMode, planMode)
+  const allowTurbo = Boolean(environment?.allowTurbo ?? status.allowTurbo)
+  const defaultTurbo = Boolean(environment?.defaultTurbo ?? status.defaultTurbo)
+  const codingMode = mapApprovalModeToCodingMode(explicitApproval, planMode, {
+    allowTurbo,
+    defaultTurbo,
+  })
   const sessionId =
     useAtomicAgentStore.getState().threads[threadId]?.sessionId ??
     getStoredAtomicSessionId(threadId)
@@ -385,17 +406,36 @@ export async function sendAtomicAgentMessage(
     return
   }
 
-  const fullText = formatPromptWithFiles(trimmed, files)
+  const syncPayload = buildSyncProviderPayload(provider, selectedModel)
+  const partitioned = partitionAgentAttachments(files, syncPayload.supportsVision)
+  for (const warning of partitioned.warnings) {
+    toast.warning(warning)
+  }
+
+  const fullText = [trimmed, ...partitioned.inlineNotes]
+    .filter((s) => s.length > 0)
+    .join('\n\n')
+    .trim() || (partitioned.images.length > 0 ? 'Inspect the attached image(s).' : '')
+
+  const userParts: UIMessage['parts'] = [
+    {
+      type: 'text',
+      text:
+        trimmed ||
+        (partitioned.images.length > 0
+          ? `[${partitioned.images.length} attached image${partitioned.images.length === 1 ? '' : 's'}]`
+          : '[Attachment]'),
+    },
+  ]
   const userMsg: UIMessage = {
     id: `aa-user-${Date.now()}`,
     role: 'user',
-    parts: [{ type: 'text', text: trimmed || '[Attachment]' }],
+    parts: userParts,
     metadata: { createdAt: Date.now() },
   }
   const assistantId = `aa-asst-${Date.now()}`
   const initialAssistant = createEmptyAssistantMessage(assistantId)
 
-  const syncPayload = buildSyncProviderPayload(provider, selectedModel)
   const contextWindow = syncPayload.contextWindow ?? 0
 
   useAtomicAgentStore.setState({ activeThreadId: threadId })
@@ -424,13 +464,19 @@ export async function sendAtomicAgentMessage(
   }
 
   try {
+    const env =
+      useAtomicAgentStore.getState().environment ??
+      (await refreshAtomicAgentEnvironment())
     await syncAtomicAgentProvider(syncPayload)
     await ensureEventsSubscribed()
 
     const modes = useAgentMode.getState()
-    const approvalMode = modes.approvalModes[threadId] ?? 'manual'
+    const explicitApproval = modes.approvalModes[threadId]
     const planMode = Boolean(modes.planModes[threadId])
-    const codingMode = mapApprovalModeToCodingMode(approvalMode, planMode)
+    const codingMode = mapApprovalModeToCodingMode(explicitApproval, planMode, {
+      allowTurbo: Boolean(env?.allowTurbo),
+      defaultTurbo: Boolean(env?.defaultTurbo),
+    })
     await setAtomicAgentMode(codingMode, draft.sessionId)
 
     const thread = useThreads.getState().threads[threadId]
@@ -468,6 +514,9 @@ export async function sendAtomicAgentMessage(
         projectInstructions,
         projectName,
         reasoningEffort,
+        ...(partitioned.images.length > 0
+          ? { attachments: partitioned.images }
+          : {}),
       },
       (envelope) => {
         draft = applyAtomicAgentTurnEvent(draft, envelope)

@@ -17,6 +17,7 @@ import { ConversationTabs } from '@/containers/ConversationTabs'
 import ConversationHeader from '@/components/ConversationHeader'
 import { AtomicAgentPlanCard } from '@/containers/atomicAgent/AtomicAgentPlanCard'
 import { AtomicAgentApprovalCard } from '@/containers/atomicAgent/AtomicAgentApprovalCard'
+import { AtomicAgentEnvironmentBadge } from '@/containers/atomicAgent/AtomicAgentEnvironmentDialog'
 import { ToolActivityGroup } from '@/components/ai-elements/tools/activity-group'
 import { collectChatResources } from '@/lib/chat-results'
 import { useReasoningAutoScroll } from '@/hooks/useReasoningAutoScroll'
@@ -197,8 +198,11 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
   return (
     <div className="chat-thread flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <ConversationHeader mode="agent" threadId={id}>
-        <div className="flex min-w-0 items-center gap-2">
-          <ConversationTabs mode="agent" threadId={id} title={thread?.title} />
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <ConversationTabs mode="agent" threadId={id} title={thread?.title} />
+          </div>
+          <AtomicAgentEnvironmentBadge />
         </div>
       </ConversationHeader>
       <AgentWorkspaceLayout
@@ -244,15 +248,60 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                   role="alert"
                   className="mb-4 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-sm text-foreground"
                 >
-                  <div className="font-medium">Atomic Agent binary not found</div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Re-run{' '}
-                    <code className="rounded bg-muted px-1 py-0.5">
-                      ./scripts/install-kde-portable.sh ~/Apps/atomic-chat-kde
-                    </code>{' '}
-                    to bundle Atomic Agent inside your portable folder, or
-                    install <code className="rounded bg-muted px-1 py-0.5">atomic-agent</code> on PATH.
-                  </p>
+                  {daemonStatus.target === 'remote_vm' ? (
+                    <>
+                      <div className="font-medium">
+                        Remote Proxmox VM not configured
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Run{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          ./scripts/setup-proxmox-agent-vm.sh
+                        </code>{' '}
+                        on your Proxmox VM, then click the environment badge in
+                        the top-right to enter its URL and API key.
+                      </p>
+                    </>
+                  ) : daemonStatus.bwrapAvailable === false ? (
+                    <>
+                      <div className="font-medium">
+                        Bubblewrap (bwrap) required for Local Sandbox
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Install{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          bubblewrap
+                        </code>{' '}
+                        via{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          sudo pacman -S bubblewrap
+                        </code>{' '}
+                        (or re-run{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          ./scripts/install-kde-portable.sh --install-deps ~/Apps/atomic-chat-kde
+                        </code>
+                        ) so local Agent runs stay strictly isolated.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-medium">
+                        Atomic Agent binary not found
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Re-run{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          ./scripts/install-kde-portable.sh ~/Apps/atomic-chat-kde
+                        </code>{' '}
+                        to bundle Atomic Agent inside your portable folder, or
+                        install{' '}
+                        <code className="rounded bg-muted px-1 py-0.5">
+                          atomic-agent
+                        </code>{' '}
+                        on PATH.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
 

@@ -43,6 +43,7 @@ ARCH_PACKAGES=(
   xdg-desktop-portal-kde
   wl-clipboard
   xdg-utils
+  bubblewrap
   nodejs
   python-pillow
   curl

@@ -46,6 +46,7 @@ print_diagnostics() {
   fi
   echo "Atomic Agent       : $agent_bin ($([ -x "$agent_bin" ] && echo "executable${agent_ver}" || echo MISSING))"
   echo "Atomic Agent state : $SCRIPT_DIR/profile/atomic-agent"
+  echo "Sandbox (bwrap)    : $(command -v bwrap >/dev/null 2>&1 && bwrap --version 2>/dev/null || echo 'MISSING (install: sudo pacman -S bubblewrap)')"
   echo ""
   echo "Session / Desktop:"
   echo "  XDG_CURRENT_DESKTOP = ${XDG_CURRENT_DESKTOP:-<unset>}"
