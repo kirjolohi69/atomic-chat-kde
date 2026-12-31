@@ -217,4 +217,41 @@ export const restoreAtomicAgentFile = (request: {
     request,
   })
 
+export type AtomicAgentRewindPreview = {
+  id: string
+  turnIndex: number
+  text: string
+  removed: { questions: number; replies: number }
+  files: Array<{ path: string; action: 'restore' | 'delete' }>
+  notRestorable: Array<{ path: string; reason?: string }>
+  incomplete: boolean
+  uncovered: Array<{ tool: string; count: number }>
+  filesOnly?: boolean
+}
+
+export type AtomicAgentRewindResult = {
+  id: string
+  text: string
+  restored: string[]
+  deleted: string[]
+  failed: Array<{ path: string; error?: string }>
+  notRestorable: Array<{ path: string; reason?: string }>
+  incomplete: boolean
+}
+
+export const previewAtomicAgentRewind = (request: {
+  sessionId: string
+  priorQuestions: number
+  expectText: string
+}) =>
+  invoke<AtomicAgentRewindPreview>('atomic_agent_rewind_preview', { request })
+
+export const rewindAtomicAgentSession = (request: {
+  sessionId: string
+  priorQuestions: number
+  expectText: string
+  files?: boolean
+  conversation?: boolean
+}) => invoke<AtomicAgentRewindResult>('atomic_agent_rewind', { request })
+
 export const stopAtomicAgent = () => invoke<void>('atomic_agent_stop')

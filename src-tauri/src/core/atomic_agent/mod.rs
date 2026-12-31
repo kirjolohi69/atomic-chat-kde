@@ -131,6 +131,26 @@ pub struct RestoreFileRequest {
     pub expect_text: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RewindPreviewRequest {
+    pub session_id: String,
+    pub prior_questions: u64,
+    pub expect_text: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RewindSessionRequest {
+    pub session_id: String,
+    pub prior_questions: u64,
+    pub expect_text: String,
+    #[serde(default = "default_true")]
+    pub files: bool,
+    #[serde(default = "default_true")]
+    pub conversation: bool,
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn http_client(timeout_secs: Option<u64>) -> reqwest::Client {
     let mut builder = reqwest::Client::builder().no_proxy();
@@ -1770,6 +1790,84 @@ pub async fn atomic_agent_restore_file<R: Runtime>(
             return Err(format!("Restore file failed (HTTP {status}): {text}"));
         }
         Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "ok": true })))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_rewind_preview<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AtomicAgentState>,
+    request: RewindPreviewRequest,
+) -> Result<Value, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, request);
+        return Err("Atomic Agent is available on desktop only".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let (base_url, token) = ensure_daemon_running(&app, &state).await?;
+        let client = http_client(Some(15));
+        let resp = client
+            .post(format!(
+                "{base_url}/api/sessions/{}/rewind/preview",
+                request.session_id
+            ))
+            .bearer_auth(&token)
+            .json(&json!({
+                "priorQuestions": request.prior_questions,
+                "expectText": request.expect_text,
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("Failed to preview rewind: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(format!("Rewind preview failed (HTTP {status}): {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Invalid rewind preview JSON: {e}"))
+    }
+}
+
+#[tauri::command]
+pub async fn atomic_agent_rewind<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AtomicAgentState>,
+    request: RewindSessionRequest,
+) -> Result<Value, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, request);
+        return Err("Atomic Agent is available on desktop only".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let (base_url, token) = ensure_daemon_running(&app, &state).await?;
+        let client = http_client(Some(30));
+        let resp = client
+            .post(format!(
+                "{base_url}/api/sessions/{}/rewind",
+                request.session_id
+            ))
+            .bearer_auth(&token)
+            .json(&json!({
+                "priorQuestions": request.prior_questions,
+                "expectText": request.expect_text,
+                "files": request.files,
+                "conversation": request.conversation,
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("Failed to rewind session: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(format!("Rewind failed (HTTP {status}): {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Invalid rewind response JSON: {e}"))
     }
 }
 

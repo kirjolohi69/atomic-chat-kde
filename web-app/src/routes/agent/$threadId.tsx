@@ -1,4 +1,4 @@
-import { Loader2 } from '@/components/icons/lucide'
+import { Loader2, RotateCcw } from '@/components/icons/lucide'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, Navigate, redirect } from '@tanstack/react-router'
 import { currentDesktopPlatform } from '@/constants/integrations'
@@ -18,6 +18,10 @@ import ConversationHeader from '@/components/ConversationHeader'
 import { AtomicAgentPlanCard } from '@/containers/atomicAgent/AtomicAgentPlanCard'
 import { AtomicAgentApprovalCard } from '@/containers/atomicAgent/AtomicAgentApprovalCard'
 import { AtomicAgentEnvironmentBadge } from '@/containers/atomicAgent/AtomicAgentEnvironmentDialog'
+import {
+  AtomicAgentRewindDialog,
+  type RewindTarget,
+} from '@/containers/atomicAgent/AtomicAgentRewindDialog'
 import { ToolActivityGroup } from '@/components/ai-elements/tools/activity-group'
 import { collectChatResources } from '@/lib/chat-results'
 import { useReasoningAutoScroll } from '@/hooks/useReasoningAutoScroll'
@@ -65,6 +69,7 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
   const planning = useAgentMode((s) => Boolean(s.planModes[id]))
   const approvalMode = useAgentMode((s) => s.approvalModes[id] ?? 'manual')
   const [connected, setConnected] = useState(false)
+  const [rewindTarget, setRewindTarget] = useState<RewindTarget | null>(null)
 
   const messages = view.messages
   const reasoningScroll = useReasoningAutoScroll(view.streaming, messages)
@@ -305,23 +310,66 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                 </div>
               )}
 
-              {messages.map((message, i) => {
-                if (waiting && emptyReply && message === latest) return null
-                return (
-                  <Fragment key={message.id}>
-                    <MessageItem
-                      agentFiles={agentFiles}
-                      message={message}
-                      status={view.streaming ? 'streaming' : 'ready'}
-                      isFirstMessage={i === 0}
-                      isLastMessage={i === messages.length - 1}
-                      reasoningContainerRef={reasoningScroll.containerRef}
-                      onReasoningScroll={reasoningScroll.onScroll}
-                      hideActions
-                    />
-                  </Fragment>
-                )
-              })}
+              {(() => {
+                let userOrdinal = 0
+                return messages.map((message, i) => {
+                  if (waiting && emptyReply && message === latest) return null
+                  const isUser = message.role === 'user'
+                  const priorQuestions = isUser ? userOrdinal++ : -1
+                  const userText = isUser
+                    ? message.parts
+                        .filter(
+                          (p): p is { type: 'text'; text: string } =>
+                            p.type === 'text' && typeof p.text === 'string'
+                        )
+                        .map((p) => p.text)
+                        .join('\n')
+                        .trim()
+                    : ''
+                  const canRewind =
+                    isUser &&
+                    Boolean(userText) &&
+                    !view.streaming &&
+                    !view.starting &&
+                    !view.compacting
+
+                  return (
+                    <Fragment key={message.id}>
+                      <div className="group/agent-msg">
+                        <MessageItem
+                          agentFiles={agentFiles}
+                          message={message}
+                          status={view.streaming ? 'streaming' : 'ready'}
+                          isFirstMessage={i === 0}
+                          isLastMessage={i === messages.length - 1}
+                          reasoningContainerRef={reasoningScroll.containerRef}
+                          onReasoningScroll={reasoningScroll.onScroll}
+                          hideActions
+                        />
+                        {canRewind && (
+                          <div className="-mt-1 mb-2 flex justify-end">
+                            <button
+                              type="button"
+                              data-testid={`atomic-agent-rewind-${priorQuestions}`}
+                              onClick={() =>
+                                setRewindTarget({
+                                  priorQuestions,
+                                  text: userText,
+                                })
+                              }
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground opacity-65 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 group-hover/agent-msg:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title="Rewind chat and files to before this message"
+                            >
+                              <RotateCcw className="size-3" aria-hidden />
+                              <span>Rewind</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </Fragment>
+                  )
+                })
+              })()}
 
               {view.error && (
                 <div
@@ -406,6 +454,11 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
           />
         </div>
       </AgentWorkspaceLayout>
+      <AtomicAgentRewindDialog
+        threadId={id}
+        target={rewindTarget}
+        onClose={() => setRewindTarget(null)}
+      />
     </div>
   )
 }

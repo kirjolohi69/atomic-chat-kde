@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useAgentMode } from '@/hooks/useAgentMode'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { useModelProvider } from '@/hooks/useModelProvider'
+import { usePrompt } from '@/hooks/usePrompt'
 import { useThreads } from '@/hooks/useThreads'
 import { getServiceHub } from '@/hooks/useServiceHub'
 import type { InitialMessageFile } from '@/hooks/useInitialMessage'
@@ -33,7 +34,9 @@ import {
   compactAtomicAgent,
   getAtomicAgentEnvironment,
   getAtomicAgentSession,
+  previewAtomicAgentRewind,
   resolveAtomicAgentApproval,
+  rewindAtomicAgentSession,
   runAtomicAgentTurn,
   saveAtomicAgentEnvironment,
   setAtomicAgentMode,
@@ -42,6 +45,7 @@ import {
   subscribeAtomicAgentEvents,
   syncAtomicAgentProvider,
   type AgentEnvironmentPublicView,
+  type AtomicAgentRewindPreview,
   type AtomicAgentStatus,
   type AtomicAgentStreamEnvelope,
   type SaveAgentEnvironmentRequest,
@@ -685,3 +689,200 @@ export function recordAtomicAgentError(threadId: string, err: unknown) {
   const msg = err instanceof Error ? err.message : String(err)
   updateThread(threadId, (prev) => ({ ...prev, error: msg }))
 }
+
+export type AtomicAgentRewindScope = 'all' | 'conversation' | 'files'
+
+export type AtomicAgentRewindPlan =
+  | {
+      mode: 'server'
+      sessionId: string
+      preview: AtomicAgentRewindPreview
+    }
+  | {
+      mode: 'local'
+      removedQuestions: number
+      removedReplies: number
+      reason?: string
+    }
+
+function findUserMessageIndexByOrdinal(
+  messages: UIMessage[],
+  priorQuestions: number
+): number {
+  let seen = 0
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i]?.role === 'user') {
+      if (seen === priorQuestions) return i
+      seen += 1
+    }
+  }
+  return -1
+}
+
+export async function previewAtomicAgentRewindAt(
+  threadId: string,
+  priorQuestions: number,
+  expectText: string
+): Promise<AtomicAgentRewindPlan> {
+  const view = useAtomicAgentStore.getState().threads[threadId]
+  const messages = view?.messages ?? []
+  const cutIndex = findUserMessageIndexByOrdinal(messages, priorQuestions)
+  const tail = cutIndex >= 0 ? messages.slice(cutIndex) : []
+  const removedQuestions = tail.filter((m) => m.role === 'user').length
+  const removedReplies = tail.filter((m) => m.role !== 'user').length
+
+  const sessionId =
+    view?.sessionId ?? getStoredAtomicSessionId(threadId)
+  if (!sessionId) {
+    return {
+      mode: 'local',
+      removedQuestions,
+      removedReplies,
+    }
+  }
+
+  try {
+    const preview = await previewAtomicAgentRewind({
+      sessionId,
+      priorQuestions,
+      expectText,
+    })
+    return { mode: 'server', sessionId, preview }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (
+      msg.includes('session_not_found') ||
+      msg.includes('HTTP 404') ||
+      msg.includes('nothing_to_rewind')
+    ) {
+      return {
+        mode: 'local',
+        removedQuestions,
+        removedReplies,
+        reason: 'This turn was not stored on the agent server; rewinding locally.',
+      }
+    }
+    throw err
+  }
+}
+
+async function deletePersistedMessages(
+  threadId: string,
+  messagesToDelete: UIMessage[]
+) {
+  if (messagesToDelete.length === 0) return
+  const msgService = getServiceHub().messages()
+  for (const msg of messagesToDelete) {
+    try {
+      await msgService.deleteMessage(threadId, msg.id)
+    } catch {
+      // Ignore individual delete failures (e.g. unsaved local draft message).
+    }
+  }
+}
+
+export async function rewindAtomicAgentAt(
+  threadId: string,
+  priorQuestions: number,
+  expectText: string,
+  scope: AtomicAgentRewindScope,
+  planMode: 'server' | 'local' = 'server'
+): Promise<void> {
+  const view = useAtomicAgentStore.getState().threads[threadId]
+  if (view?.streaming) {
+    toast.error('Wait for the current turn to finish or stop it before rewinding.')
+    return
+  }
+
+  const messages = view?.messages ?? []
+  const cutIndex = findUserMessageIndexByOrdinal(messages, priorQuestions)
+  const keptLocal = cutIndex >= 0 ? messages.slice(0, cutIndex) : messages
+  const removedLocal = cutIndex >= 0 ? messages.slice(cutIndex) : []
+
+  const sessionId =
+    view?.sessionId ?? getStoredAtomicSessionId(threadId)
+
+  const restoreFiles = scope === 'all' || scope === 'files'
+  const rewindConversation = scope === 'all' || scope === 'conversation'
+
+  let restoredText = expectText
+  let restoredCount = 0
+  let deletedCount = 0
+
+  if (planMode === 'server' && sessionId) {
+    const result = await rewindAtomicAgentSession({
+      sessionId,
+      priorQuestions,
+      expectText,
+      files: restoreFiles,
+      conversation: rewindConversation,
+    })
+    restoredText = result.text || expectText
+    restoredCount = result.restored?.length ?? 0
+    deletedCount = result.deleted?.length ?? 0
+
+    if (rewindConversation) {
+      let nextMessages = keptLocal
+      let nextPlan = keptLocal.length === 0 ? [] : (view?.plan ?? [])
+      try {
+        const refreshed = await getAtomicAgentSession(sessionId)
+        const hydrated = sessionPayloadToUiMessages(refreshed)
+        nextMessages = hydrated.messages
+        nextPlan = hydrated.plan
+      } catch {
+        // Fall back to locally sliced messages if session fetch fails.
+      }
+      await deletePersistedMessages(threadId, removedLocal)
+      updateThread(threadId, (prev) => ({
+        ...prev,
+        messages: nextMessages,
+        plan: nextPlan,
+        error: undefined,
+        approvals: [],
+        fileRevision:
+          restoredCount + deletedCount > 0
+            ? prev.fileRevision + 1
+            : prev.fileRevision,
+      }))
+    } else {
+      updateThread(threadId, (prev) => ({
+        ...prev,
+        error: undefined,
+        fileRevision:
+          restoredCount + deletedCount > 0
+            ? prev.fileRevision + 1
+            : prev.fileRevision,
+      }))
+    }
+  } else {
+    if (!rewindConversation) return
+    await deletePersistedMessages(threadId, removedLocal)
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      messages: keptLocal,
+      plan: keptLocal.length === 0 ? [] : prev.plan,
+      error: undefined,
+      approvals: [],
+    }))
+  }
+
+  if (rewindConversation && restoredText.trim()) {
+    usePrompt.getState().setDraft(threadId, restoredText)
+  }
+
+  const touchedFiles = restoredCount + deletedCount
+  if (scope === 'files') {
+    toast.success(
+      touchedFiles > 0
+        ? `Reverted ${touchedFiles} ${touchedFiles === 1 ? 'file' : 'files'}`
+        : 'Files already match that checkpoint'
+    )
+  } else if (restoreFiles && touchedFiles > 0) {
+    toast.success(
+      `Rewound chat and reverted ${touchedFiles} ${touchedFiles === 1 ? 'file' : 'files'}`
+    )
+  } else {
+    toast.success('Rewound chat — message restored to input box')
+  }
+}
+
