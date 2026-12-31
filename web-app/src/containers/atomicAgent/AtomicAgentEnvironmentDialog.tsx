@@ -295,11 +295,18 @@ export function AtomicAgentEnvironmentDialog({
         vmApiKey.trim() || undefined
       )
       setTestResult({ ok: res.ok, message: res.message })
+      if (res.ok) {
+        toast.success(res.message)
+      } else {
+        toast.error(res.message)
+      }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: msg,
       })
+      toast.error(msg)
     } finally {
       setTestingVm(false)
     }

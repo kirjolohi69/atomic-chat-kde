@@ -3436,7 +3436,7 @@ const ChatInput = memo(function ChatInput({
       initialMessage={isDraftComposer}
       projectId={packageProject}
       threadId={threadId}
-      searchSupported={mode === 'agent' || supportsTools}
+      searchSupported={mode !== 'agent' && supportsTools}
       agentPlan={
         mode === 'agent'
           ? {
@@ -4417,10 +4417,9 @@ const ChatInput = memo(function ChatInput({
                       with every MCP server switched off — the dropdown says
                       so itself, and an icon that vanishes when web search
                       goes off reads as a bug. */}
-                  {(mode === 'agent' || supportsTools) &&
-                    (mode !== 'agent' &&
-                    MCPToolComponent &&
-                    hasActiveMCPServers ? (
+                  {mode !== 'agent' &&
+                    supportsTools &&
+                    (MCPToolComponent && hasActiveMCPServers ? (
                       // Use custom MCP component
                       <McpExtensionToolLoader
                         tools={connectorTools}
@@ -4440,7 +4439,7 @@ const ChatInput = memo(function ChatInput({
                         onOpenChange={setTooltipToolsAvailable}
                       >
                         <DropdownPlugins
-                          agent={mode === 'agent'}
+                          agent={false}
                           packageScope={modeKey}
                           initialMessage={isDraftComposer}
                           projectId={projectId}
@@ -4517,7 +4516,7 @@ const ChatInput = memo(function ChatInput({
                       data-mode-chips={startView || undefined}
                       ref={setChipSlot}
                     />
-                  ) : (mode === 'agent' || supportsTools) && (
+                  ) : mode !== 'agent' && supportsTools && (
                     <WebSearchToggle
                       initialMessage={isDraftComposer}
                       projectId={projectId}

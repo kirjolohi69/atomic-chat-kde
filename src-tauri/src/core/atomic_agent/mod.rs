@@ -1346,11 +1346,10 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
                 &env_cfg.folders,
             );
             payload["working_dir"] = json!(safe_cwd);
-        } else if let Some(ref cwd) = request.working_dir {
-            if !cwd.trim().is_empty() {
-                payload["working_dir"] = json!(cwd);
-            }
         }
+        // For RemoteVm, intentionally omit `working_dir`: the local desktop's
+        // auto-created folder path does not exist on the remote Proxmox VM, so
+        // the VM daemon should use its own configured workspace directory.
         if let Some(ref instructions) = request.project_instructions {
             payload["project_instructions"] = json!(instructions);
         }
