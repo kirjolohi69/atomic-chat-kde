@@ -325,4 +325,37 @@ describe('buildTraceBlocks activity projection', () => {
       expect(buildTraceBlocks(message)).toEqual([])
     }
   )
+
+  it('includes dynamic-tool parts emitted by Atomic Agent in the activity block', () => {
+    const message = {
+      id: 'atomic-agent-msg',
+      role: 'assistant',
+      parts: [
+        { type: 'reasoning', text: 'Checking repo status.' },
+        {
+          type: 'dynamic-tool',
+          toolName: 'os.shell.run',
+          toolCallId: '0:0',
+          state: 'output-available',
+          input: { description: 'Ran git status' },
+          output: 'On branch main',
+        },
+        { type: 'text', text: 'Repo is clean.' },
+      ],
+    } as UIMessage
+
+    expect(buildTraceBlocks(message)).toEqual([
+      expect.objectContaining({ kind: 'reasoning' }),
+      expect.objectContaining({
+        kind: 'activity',
+        tools: [
+          expect.objectContaining({
+            toolName: 'os.shell.run',
+            state: 'output-available',
+          }),
+        ],
+      }),
+      expect.objectContaining({ kind: 'text', text: 'Repo is clean.' }),
+    ])
+  })
 })

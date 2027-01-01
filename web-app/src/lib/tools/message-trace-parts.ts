@@ -117,8 +117,17 @@ export function buildTraceBlocks(
       continue
     }
 
-    if (typeof part.type === 'string' && part.type.startsWith('tool-')) {
-      const toolName = part.type.slice('tool-'.length)
+    const isDynamicTool =
+      part.type === 'dynamic-tool' &&
+      'toolName' in part &&
+      typeof part.toolName === 'string'
+    if (
+      isDynamicTool ||
+      (typeof part.type === 'string' && part.type.startsWith('tool-'))
+    ) {
+      const toolName = isDynamicTool
+        ? part.toolName
+        : part.type.slice('tool-'.length)
       if (toolName === 'reply' || toolName === 'finish') continue
       if (activityIndex < 0) activityIndex = blocks.length
       const state = 'state' in part ? part.state : 'output-available'
