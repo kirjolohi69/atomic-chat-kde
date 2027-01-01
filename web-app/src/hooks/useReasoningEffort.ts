@@ -24,6 +24,11 @@ export const useReasoningEffort = () => {
   const reasoningBudget = useGeneralSetting((state) => state.reasoningBudget)
   const selectedModel = useModelProvider((state) => state.selectedModel)
   const selectedProvider = useModelProvider((state) => state.selectedProvider)
+  const providerBaseUrl = useModelProvider(
+    (state) =>
+      state.providers?.find((p) => p.provider === state.selectedProvider)
+        ?.base_url
+  )
 
   // Lazily hydrate per-model reasoning levels from Ollama's `/api/show` for
   // already-saved Ollama models that predate dynamic thinking discovery.
@@ -32,6 +37,7 @@ export const useReasoningEffort = () => {
       typeof window === 'undefined' ||
       !('__TAURI_INTERNALS__' in window) ||
       !isOllamaProvider(selectedProvider) ||
+      !providerBaseUrl ||
       !selectedModel?.id ||
       selectedModel.reasoning !== undefined
     ) {
@@ -45,21 +51,20 @@ export const useReasoningEffort = () => {
     if (probedOllamaReasoningKeys.has(probeKey)) return
     probedOllamaReasoningKeys.add(probeKey)
 
-    let cancelled = false
     const modelId = selectedModel.id
+    const providerName = selectedProvider
     void fetchOllamaModelShow(
       provider.base_url,
       modelId,
       buildOllamaAuthHeaders(provider)
     )
       .then((show) => {
-        if (cancelled) return
         if (!show?.reasoning) {
           probedOllamaReasoningKeys.delete(probeKey)
           return
         }
         const latestState = useModelProvider.getState?.()
-        const currentProvider = latestState?.getProviderByName?.(selectedProvider)
+        const currentProvider = latestState?.getProviderByName?.(providerName)
         if (!currentProvider || !latestState?.updateProvider) return
         let changed = false
         const nextModels = currentProvider.models.map((m) => {
@@ -79,17 +84,18 @@ export const useReasoningEffort = () => {
           }
         })
         if (changed) {
-          latestState.updateProvider(selectedProvider, { models: nextModels })
+          latestState.updateProvider(providerName, { models: nextModels })
         }
       })
       .catch(() => {
         probedOllamaReasoningKeys.delete(probeKey)
       })
-
-    return () => {
-      cancelled = true
-    }
-  }, [selectedProvider, selectedModel?.id, selectedModel?.reasoning])
+  }, [
+    selectedProvider,
+    providerBaseUrl,
+    selectedModel?.id,
+    selectedModel?.reasoning,
+  ])
 
   const { enabled, canDisable, levels, level, shownLevel } =
     modelReasoningEffort(
