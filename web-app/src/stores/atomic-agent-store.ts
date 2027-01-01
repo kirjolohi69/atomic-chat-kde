@@ -22,6 +22,7 @@ import {
 import { resolveAssistantForThread } from '@/lib/samplingParams'
 import {
   applyAtomicAgentTurnEvent,
+  backfillAssistantReasoningFromSession,
   buildSyncProviderPayload,
   createEmptyAssistantMessage,
   mapApprovalModeToCodingMode,
@@ -553,6 +554,16 @@ export async function sendAtomicAgentMessage(
     return
   }
 
+  const general = useGeneralSetting.getState()
+  const syncReasoningEffort: 'none' | 'low' | 'medium' | 'high' | undefined =
+    general.disableReasoning
+      ? 'none'
+      : general.reasoningBudget === 'low' ||
+          general.reasoningBudget === 'medium' ||
+          general.reasoningBudget === 'high'
+        ? general.reasoningBudget
+        : undefined
+
   const liveContextWindow = await resolveLiveAgentContextWindow(
     provider,
     selectedModel
@@ -560,7 +571,8 @@ export async function sendAtomicAgentMessage(
   const syncPayload = buildSyncProviderPayload(
     provider,
     selectedModel,
-    liveContextWindow
+    liveContextWindow,
+    syncReasoningEffort
   )
   const partitioned = partitionAgentAttachments(files, syncPayload.supportsVision)
   for (const warning of partitioned.warnings) {
@@ -651,13 +663,11 @@ export async function sendAtomicAgentMessage(
     const projectInstructions = renderInstructions(assistant?.instructions)
     const projectName = thread?.metadata?.project?.name
 
-    const general = useGeneralSetting.getState()
-    const reasoningEffort = general.disableReasoning
-      ? undefined
-      : general.reasoningBudget === 'low' ||
-          general.reasoningBudget === 'medium' ||
-          general.reasoningBudget === 'high'
-        ? general.reasoningBudget
+    const reasoningEffort =
+      syncReasoningEffort === 'low' ||
+      syncReasoningEffort === 'medium' ||
+      syncReasoningEffort === 'high'
+        ? syncReasoningEffort
         : undefined
 
     updateThread(threadId, (prev) => ({
@@ -747,7 +757,8 @@ export async function sendAtomicAgentMessage(
         },
       }))
       // Fetch authoritative current window occupancy (`session.contextUsage.tokens`)
-      // rather than the cumulative multi-step spend sum from SSE `usage`.
+      // rather than the cumulative multi-step spend sum from SSE `usage`, and
+      // backfill any non-streamed reasoning recorded in `session.turns`.
       try {
         const refreshed = await getAtomicAgentSession(resolvedSessionId)
         const {
@@ -761,16 +772,25 @@ export async function sendAtomicAgentMessage(
         const serverTurnText = (
           latestServerUser?.metadata as { atomicTurnText?: string } | undefined
         )?.atomicTurnText
+        const backfilledAssistant = backfillAssistantReasoningFromSession(
+          draft.assistantMessage,
+          refreshedMessages
+        )
+        const assistantChanged = backfilledAssistant !== draft.assistantMessage
+        if (assistantChanged) {
+          draft = { ...draft, assistantMessage: backfilledAssistant }
+        }
         const postLiveWindow = await resolveLiveAgentContextWindow(
           provider,
           selectedModel
         )
         updateThread(threadId, (prev) => ({
           ...prev,
-          messages: serverTurnText
-            ? prev.messages.map((m) =>
-                m.id === userMsg.id
-                  ? {
+          messages:
+            serverTurnText || assistantChanged
+              ? prev.messages.map((m) => {
+                  if (serverTurnText && m.id === userMsg.id) {
+                    return {
                       ...m,
                       metadata: {
                         ...(m.metadata && typeof m.metadata === 'object'
@@ -779,9 +799,13 @@ export async function sendAtomicAgentMessage(
                         atomicTurnText: serverTurnText,
                       },
                     }
-                  : m
-              )
-            : prev.messages,
+                  }
+                  if (assistantChanged && m.id === assistantId) {
+                    return backfilledAssistant
+                  }
+                  return m
+                })
+              : prev.messages,
           context: {
             tokens: contextTokens ?? draft.tokens ?? prev.context.tokens,
             contextWindow:

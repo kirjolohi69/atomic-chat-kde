@@ -146,10 +146,14 @@ export function partitionAgentAttachments(
   return { images, inlineNotes, warnings }
 }
 
+const KNOWN_REASONING_MODEL_RE =
+  /(?:^|\/)(?:qwen[34]|qwq|gemma4|mistral-5|muse-glimmer|deepseek-r1|deepseek-reasoner|gpt-oss|o[1-9](?![a-z])|gpt-[5-9]|claude-(?:3[-.]7|opus-[4-9]|sonnet-[4-9]|haiku-4[-.]5)|gemini-(?:2\.5|[3-9])|glm-(?:4\.[5-9]|[5-9])|kimi-(?:k2-thinking|k3)|minimax-m2)/i
+
 export function buildSyncProviderPayload(
   provider: ModelProvider,
   model: Model,
-  liveContextWindow?: number
+  liveContextWindow?: number,
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high'
 ): AtomicAgentSyncProviderRequest {
   const customHeaders: Record<string, string> = {}
   for (const header of provider.custom_header ?? []) {
@@ -158,6 +162,8 @@ export function buildSyncProviderPayload(
     }
   }
   const caps = model.capabilities ?? []
+  const supportsReasoning =
+    caps.includes('reasoning') || KNOWN_REASONING_MODEL_RE.test(model.id)
   const ctxSetting = Number(model.settings?.ctx_len?.controller_props?.value)
   const contextWindow =
     typeof liveContextWindow === 'number' &&
@@ -181,6 +187,7 @@ export function buildSyncProviderPayload(
     supportsVision: caps.includes('vision'),
     supportsTools: true,
     ...(Object.keys(customHeaders).length > 0 ? { customHeaders } : {}),
+    ...(supportsReasoning && reasoningEffort ? { reasoningEffort } : {}),
   }
 }
 
@@ -233,6 +240,29 @@ export function applyAtomicAgentTurnEvent(
     sessionId = data.session_id
   }
 
+  const finalizeReasoningParts = () => {
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i]
+      if (p.type === 'reasoning' && p.state !== 'done') {
+        parts[i] = { ...p, state: 'done' }
+      }
+    }
+  }
+
+  const appendReasoningText = (text: string) => {
+    if (!text) return
+    const last = parts.at(-1)
+    if (last && last.type === 'reasoning') {
+      parts[parts.length - 1] = {
+        ...last,
+        text: last.text + text,
+        state: 'streaming',
+      }
+    } else {
+      parts.push({ type: 'reasoning', text, state: 'streaming' })
+    }
+  }
+
   switch (envelope.event) {
     case 'session_id':
       break
@@ -241,8 +271,20 @@ export function applyAtomicAgentTurnEvent(
       const choices = Array.isArray(data?.choices) ? data.choices : []
       const first = asRecord(choices[0])
       const delta = asRecord(first?.delta)
+      const reasoningChunk =
+        typeof delta?.reasoning === 'string' && delta.reasoning
+          ? delta.reasoning
+          : typeof delta?.reasoning_content === 'string' && delta.reasoning_content
+            ? delta.reasoning_content
+            : typeof delta?.thinking === 'string' && delta.thinking
+              ? delta.thinking
+              : ''
+      if (reasoningChunk) {
+        appendReasoningText(reasoningChunk)
+      }
       const content = typeof delta?.content === 'string' ? delta.content : ''
       if (content) {
+        finalizeReasoningParts()
         status = undefined
         const last = parts.at(-1)
         if (last && last.type === 'text') {
@@ -265,6 +307,7 @@ export function applyAtomicAgentTurnEvent(
     case 'reply_polished': {
       const polished = typeof data?.text === 'string' ? data.text : ''
       if (polished) {
+        finalizeReasoningParts()
         let replaced = false
         for (let i = parts.length - 1; i >= 0; i--) {
           if (parts[i].type === 'text') {
@@ -282,17 +325,7 @@ export function applyAtomicAgentTurnEvent(
 
     case 'reasoning_progress': {
       const text = typeof data?.text === 'string' ? data.text : ''
-      if (text) {
-        const last = parts.at(-1)
-        if (last && last.type === 'reasoning') {
-          parts[parts.length - 1] = {
-            ...last,
-            text: last.text + text,
-          }
-        } else {
-          parts.push({ type: 'reasoning', text })
-        }
-      }
+      appendReasoningText(text)
       break
     }
 
@@ -353,6 +386,7 @@ export function applyAtomicAgentTurnEvent(
     }
 
     case 'tool_progress': {
+      finalizeReasoningParts()
       const toolName = typeof data?.tool === 'string' ? data.tool : 'tool'
       const callId =
         typeof data?.call_id === 'string' && data.call_id
@@ -463,6 +497,7 @@ export function applyAtomicAgentTurnEvent(
     }
 
     case 'error': {
+      finalizeReasoningParts()
       const errObj = asRecord(data?.error)
       const msg =
         (typeof errObj?.message === 'string' && errObj.message) ||
@@ -475,6 +510,7 @@ export function applyAtomicAgentTurnEvent(
     }
 
     case 'done': {
+      finalizeReasoningParts()
       status = undefined
       break
     }
@@ -491,6 +527,39 @@ export function applyAtomicAgentTurnEvent(
     sessionId,
     tokens,
     didTouchFiles,
+  }
+}
+
+/**
+ * If a finished turn's live SSE stream emitted no reasoning parts (for example
+ * on a non-streamed retry or unary fallback) while the authoritative server
+ * session turn recorded reasoning, backfill those reasoning parts onto the
+ * assistant message so the "Thought for …" disclosure still appears.
+ */
+export function backfillAssistantReasoningFromSession(
+  liveAssistant: UIMessage,
+  refreshedMessages: readonly UIMessage[]
+): UIMessage {
+  const hasLiveReasoning = liveAssistant.parts.some(
+    (part) => part.type === 'reasoning' && Boolean(part.text?.trim())
+  )
+  if (hasLiveReasoning) return liveAssistant
+
+  const latestServerAssistant = [...refreshedMessages]
+    .reverse()
+    .find((m) => m.role === 'assistant')
+  if (!latestServerAssistant) return liveAssistant
+
+  const serverReasoningParts = latestServerAssistant.parts
+    .filter((part) => part.type === 'reasoning' && Boolean(part.text?.trim()))
+    .map((part) =>
+      part.type === 'reasoning' ? { ...part, state: 'done' as const } : part
+    )
+  if (serverReasoningParts.length === 0) return liveAssistant
+
+  return {
+    ...liveAssistant,
+    parts: [...serverReasoningParts, ...liveAssistant.parts],
   }
 }
 

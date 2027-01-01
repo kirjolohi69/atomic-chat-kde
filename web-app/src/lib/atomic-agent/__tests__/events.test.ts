@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyAtomicAgentTurnEvent,
+  backfillAssistantReasoningFromSession,
   buildSyncProviderPayload,
   createEmptyAssistantMessage,
   mapApprovalModeToCodingMode,
@@ -108,9 +109,30 @@ describe('atomic-agent events & config helpers', () => {
         contextLength: 1048576,
         capabilities: ['completion', 'tools'],
       } as unknown as Model,
-      131072
+      131072,
+      'high'
     )
     expect(overridden.contextWindow).toBe(131072)
+    expect(overridden.reasoningEffort).toBe('high')
+
+    const nonReasoning = buildSyncProviderPayload(
+      {
+        provider: 'ollama',
+        base_url: 'http://localhost:11434/v1',
+        api_key: '',
+        active: true,
+        models: [],
+        settings: [],
+      } as unknown as ModelProvider,
+      {
+        id: 'llama3.2:3b',
+        contextLength: 32768,
+        capabilities: ['completion', 'tools'],
+      } as unknown as Model,
+      32768,
+      'high'
+    )
+    expect(nonReasoning.reasoningEffort).toBeUndefined()
   })
 
   it('reduces reasoning, plan updates, tool calls, tool results, and text chunks', () => {
@@ -145,6 +167,11 @@ describe('atomic-agent events & config helpers', () => {
     draft = applyAtomicAgentTurnEvent(draft, {
       event: 'reasoning_progress',
       data: { text: 'Checking repo...' },
+    })
+    expect(draft.assistantMessage.parts[0]).toEqual({
+      type: 'reasoning',
+      text: 'Checking repo...',
+      state: 'streaming',
     })
     draft = applyAtomicAgentTurnEvent(draft, {
       event: 'tool_progress',
@@ -185,6 +212,7 @@ describe('atomic-agent events & config helpers', () => {
     expect(draft.assistantMessage.parts[0]).toEqual({
       type: 'reasoning',
       text: 'Checking repo...',
+      state: 'done',
     })
     expect(draft.assistantMessage.parts[1]).toMatchObject({
       type: 'dynamic-tool',
@@ -196,6 +224,43 @@ describe('atomic-agent events & config helpers', () => {
       type: 'text',
       text: 'Done!',
     })
+  })
+
+  it('backfills non-streamed reasoning from refreshed session turns only when live reasoning is absent', () => {
+    const liveWithoutReasoning = {
+      ...createEmptyAssistantMessage('asst-live'),
+      parts: [{ type: 'text' as const, text: 'Final answer.' }],
+    }
+    const hydrated = sessionPayloadToUiMessages({
+      turns: [
+        { kind: 'user', text: 'Check diff', at: 1 },
+        {
+          kind: 'assistant_reply',
+          reasoning: 'Analyzed commit 3d15d6a in detail.',
+          text: 'Final answer.',
+          at: 2,
+        },
+      ],
+    })
+    const backfilled = backfillAssistantReasoningFromSession(
+      liveWithoutReasoning,
+      hydrated.messages
+    )
+    expect(backfilled.parts).toEqual([
+      {
+        type: 'reasoning',
+        text: 'Analyzed commit 3d15d6a in detail.',
+        state: 'done',
+      },
+      { type: 'text', text: 'Final answer.' },
+    ])
+
+    // Does not duplicate when live reasoning was already streamed.
+    const unchanged = backfillAssistantReasoningFromSession(
+      backfilled,
+      hydrated.messages
+    )
+    expect(unchanged).toBe(backfilled)
   })
 
   it('hydrates saved Atomic Agent session messages, plan items, and real contextUsage', () => {

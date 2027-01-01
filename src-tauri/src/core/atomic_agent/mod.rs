@@ -70,6 +70,8 @@ pub struct SyncProviderRequest {
     pub supports_tools: bool,
     #[serde(default)]
     pub custom_headers: HashMap<String, String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -335,11 +337,74 @@ fn is_openrouter_provider(provider_id: &str, base_url: &str) -> bool {
 }
 
 fn is_local_url(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    lower.contains("://localhost")
-        || lower.contains("://127.0.0.1")
-        || lower.contains("://[::1]")
-        || lower.contains("://0.0.0.0")
+    let trimmed = base_url.trim();
+    let without_scheme = trimmed
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let authority = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
+    let host_port = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower == "::1"
+        || lower == "0.0.0.0"
+    {
+        return true;
+    }
+    let octets: Vec<u8> = lower
+        .split('.')
+        .filter_map(|part| part.parse::<u8>().ok())
+        .collect();
+    if octets.len() == 4 && lower.split('.').count() == 4 {
+        let (a, b) = (octets[0], octets[1]);
+        return a == 127
+            || a == 10
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 169 && b == 254)
+            || (a == 100 && (64..=127).contains(&b));
+    }
+    if lower.contains(':') {
+        return lower.starts_with("fc")
+            || lower.starts_with("fd")
+            || lower.starts_with("fe8")
+            || lower.starts_with("fe9")
+            || lower.starts_with("fea")
+            || lower.starts_with("feb");
+    }
+    if !lower.contains('.') {
+        return true;
+    }
+    lower.ends_with(".local")
+        || lower.ends_with(".lan")
+        || lower.ends_with(".internal")
+        || lower.ends_with(".home.arpa")
+        || lower.ends_with(".ts.net")
+}
+
+fn normalize_reasoning_effort(raw: Option<&str>) -> Option<&'static str> {
+    match raw?.trim().to_ascii_lowercase().as_str() {
+        "none" | "off" => Some("none"),
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        _ => None,
+    }
 }
 
 fn format_dotenv_value(value: &str) -> String {
@@ -468,6 +533,19 @@ pub fn merge_provider_into_config(
     }
     if !headers.is_empty() {
         provider_entry["headers"] = json!(headers);
+    }
+    // Atomic Agent's built-in `cloudModelReasons` table does not yet recognize
+    // newer local reasoning families (e.g. `qwen4`, `gemma4`, `mistral-5-nano`,
+    // `muse-glimmer`), so per-turn `reasoning_effort` is silently dropped for
+    // them. Forward the user's selected reasoning level via `extraBody` on local
+    // / Ollama OpenAI-compatible servers so Ollama reliably honours Off / Low /
+    // Medium / High across every multi-turn step.
+    if kind == "openai-compatible" && (local || req.provider_id.eq_ignore_ascii_case("ollama")) {
+        if let Some(effort) = normalize_reasoning_effort(req.reasoning_effort.as_deref()) {
+            provider_entry["extraBody"] = json!({
+                "reasoning_effort": effort,
+            });
+        }
     }
 
     let root_obj = root.as_object_mut().expect("root is object");
@@ -2430,6 +2508,7 @@ mod tests {
             supports_vision: true,
             supports_tools: true,
             custom_headers: HashMap::new(),
+            reasoning_effort: Some("high".into()),
         };
         let (serialized, entry_id, env_var) =
             merge_provider_into_config(Some(existing), &req).unwrap();
@@ -2442,9 +2521,57 @@ mod tests {
         let entry = &parsed["llm"]["providers"][0];
         assert_eq!(entry["kind"], "openai-compatible");
         assert_eq!(entry["baseUrl"], "https://api.anthropic.com");
+        assert_eq!(entry["modelMode"], "cloud");
         assert_eq!(entry["apiKeyHeader"], "x-api-key");
         assert_eq!(entry["headers"]["anthropic-version"], "2023-06-01");
         assert!(entry.get("apiKey").is_none());
+        assert!(entry.get("extraBody").is_none());
+    }
+
+    #[test]
+    fn lan_ollama_sets_local_mode_and_forwards_reasoning_effort() {
+        assert!(is_local_url("http://192.168.68.58:11434"));
+        assert!(is_local_url("http://10.0.0.5:11434/v1"));
+        assert!(is_local_url("http://172.16.4.12:11434"));
+        assert!(is_local_url("http://ollama.local:11434"));
+        assert!(!is_local_url("https://api.openai.com/v1"));
+        assert!(!is_local_url("https://openrouter.ai/api/v1"));
+
+        let req = SyncProviderRequest {
+            provider_id: "ollama".into(),
+            base_url: "http://192.168.68.58:11434/v1".into(),
+            api_key: None,
+            model: "qwen4:35b-a3b-q4_K_M".into(),
+            context_window: Some(262_144),
+            supports_vision: true,
+            supports_tools: true,
+            custom_headers: HashMap::new(),
+            reasoning_effort: Some("high".into()),
+        };
+        let (serialized, _, _) = merge_provider_into_config(None, &req).unwrap();
+        let parsed: Value = serde_json::from_str(&serialized).unwrap();
+        let entry = &parsed["llm"]["providers"][0];
+        assert_eq!(entry["modelMode"], "local");
+        assert_eq!(entry["extraBody"]["reasoning_effort"], "high");
+
+        let req_off = SyncProviderRequest {
+            reasoning_effort: Some("off".into()),
+            ..req.clone()
+        };
+        let (serialized_off, _, _) = merge_provider_into_config(None, &req_off).unwrap();
+        let parsed_off: Value = serde_json::from_str(&serialized_off).unwrap();
+        assert_eq!(
+            parsed_off["llm"]["providers"][0]["extraBody"]["reasoning_effort"],
+            "none"
+        );
+
+        let req_auto = SyncProviderRequest {
+            reasoning_effort: None,
+            ..req
+        };
+        let (serialized_auto, _, _) = merge_provider_into_config(None, &req_auto).unwrap();
+        let parsed_auto: Value = serde_json::from_str(&serialized_auto).unwrap();
+        assert!(parsed_auto["llm"]["providers"][0].get("extraBody").is_none());
     }
 
     #[test]

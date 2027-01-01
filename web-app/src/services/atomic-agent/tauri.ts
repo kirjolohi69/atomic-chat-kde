@@ -80,6 +80,7 @@ export type AtomicAgentSyncProviderRequest = {
   supportsVision: boolean
   supportsTools: boolean
   customHeaders?: Record<string, string>
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high'
 }
 
 export type AtomicAgentCodingMode = 'default' | 'plan' | 'auto' | 'bypass'
