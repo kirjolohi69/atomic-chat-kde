@@ -27,6 +27,7 @@ import { toast } from 'sonner'
 export type RewindTarget = {
   priorQuestions: number
   text: string
+  displayText?: string
 }
 
 export function AtomicAgentRewindDialog({
@@ -128,7 +129,7 @@ export function AtomicAgentRewindDialog({
                 Rewind target
               </div>
               <p className="line-clamp-3 whitespace-pre-wrap break-words">
-                {target.text}
+                {target.displayText || target.text}
               </p>
             </div>
 

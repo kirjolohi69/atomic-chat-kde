@@ -27,6 +27,7 @@ import {
   mapApprovalModeToCodingMode,
   partitionAgentAttachments,
   sessionPayloadToUiMessages,
+  stripAtomicAttachedImagesBlock,
   type AtomicAgentApprovalRequest,
   type AtomicAgentPlanItem,
   type AtomicAgentTurnDraft,
@@ -265,6 +266,49 @@ async function persistUiMessageToThread(threadId: string, message: UIMessage) {
   }
 }
 
+/**
+ * Re-attach locally persisted image parts (`type: 'file'`) onto server-hydrated
+ * user messages by user-message ordinal so screenshots stay visible across app
+ * restarts and after Rewind.
+ */
+function mergePersistedUserImages(
+  serverMessages: UIMessage[],
+  localMessages: UIMessage[]
+): UIMessage[] {
+  const localUserImages: UIMessage['parts'][] = []
+  for (const msg of localMessages) {
+    if (msg.role !== 'user') continue
+    const imageParts = msg.parts.filter(
+      (part) =>
+        part.type === 'file' &&
+        typeof (part as { mediaType?: unknown }).mediaType === 'string' &&
+        ((part as { mediaType: string }).mediaType).startsWith('image/')
+    )
+    localUserImages.push(imageParts)
+  }
+  if (localUserImages.every((parts) => parts.length === 0)) {
+    return serverMessages
+  }
+
+  let userIdx = 0
+  return serverMessages.map((msg) => {
+    if (msg.role !== 'user') return msg
+    const images = localUserImages[userIdx++] ?? []
+    if (images.length === 0) return msg
+    const hasImages = msg.parts.some(
+      (part) =>
+        part.type === 'file' &&
+        typeof (part as { mediaType?: unknown }).mediaType === 'string' &&
+        ((part as { mediaType: string }).mediaType).startsWith('image/')
+    )
+    if (hasImages) return msg
+    return {
+      ...msg,
+      parts: [...images, ...msg.parts],
+    }
+  })
+}
+
 async function resolveLiveAgentContextWindow(
   provider: ModelProvider,
   model: Model
@@ -351,9 +395,21 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
         const { messages, plan, contextTokens, contextWindow } =
           sessionPayloadToUiMessages(sessionPayload)
         if (messages.length > 0 || plan.length > 0 || contextTokens !== null) {
+          let mergedMessages = messages
+          if (messages.length > 0) {
+            try {
+              const stored = await getServiceHub().messages().fetchMessages(threadId)
+              if (stored && stored.length > 0) {
+                const localUi = convertThreadMessagesToUIMessages(stored)
+                mergedMessages = mergePersistedUserImages(messages, localUi)
+              }
+            } catch {
+              // Non-fatal: server messages still render without local image cache.
+            }
+          }
           updateThread(threadId, (prev) => ({
             ...prev,
-            messages: messages.length > 0 ? messages : prev.messages,
+            messages: mergedMessages.length > 0 ? mergedMessages : prev.messages,
             plan: plan.length > 0 ? plan : prev.plan,
             context: {
               tokens: contextTokens ?? prev.context.tokens,
@@ -361,7 +417,7 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
                 liveWindow ?? contextWindow ?? prev.context.contextWindow,
             },
           }))
-          if (messages.length > 0) {
+          if (mergedMessages.length > 0) {
             hydrated = true
           }
         }
@@ -517,6 +573,12 @@ export async function sendAtomicAgentMessage(
     .trim() || (partitioned.images.length > 0 ? 'Inspect the attached image(s).' : '')
 
   const userParts: UIMessage['parts'] = [
+    ...partitioned.images.map((img) => ({
+      type: 'file' as const,
+      mediaType: img.mimeType,
+      url: img.dataUrl,
+      filename: img.name,
+    })),
     {
       type: 'text',
       text:
@@ -601,7 +663,10 @@ export async function sendAtomicAgentMessage(
     updateThread(threadId, (prev) => ({
       ...prev,
       starting: false,
-      status: 'Thinking…',
+      status:
+        partitioned.images.length > 0 && env?.target === 'remote_vm'
+          ? 'Inspecting attached image…'
+          : 'Thinking…',
     }))
 
     const result = await runAtomicAgentTurn(
@@ -614,7 +679,18 @@ export async function sendAtomicAgentMessage(
         projectName,
         reasoningEffort,
         ...(partitioned.images.length > 0
-          ? { attachments: partitioned.images }
+          ? {
+              attachments: partitioned.images,
+              visionProvider: {
+                providerId: syncPayload.providerId,
+                baseUrl: syncPayload.baseUrl,
+                apiKey: syncPayload.apiKey,
+                model: syncPayload.model,
+                ...(syncPayload.customHeaders
+                  ? { customHeaders: syncPayload.customHeaders }
+                  : {}),
+              },
+            }
           : {}),
       },
       (envelope) => {
@@ -674,14 +750,38 @@ export async function sendAtomicAgentMessage(
       // rather than the cumulative multi-step spend sum from SSE `usage`.
       try {
         const refreshed = await getAtomicAgentSession(resolvedSessionId)
-        const { contextTokens, contextWindow: serverWindow } =
-          sessionPayloadToUiMessages(refreshed)
+        const {
+          messages: refreshedMessages,
+          contextTokens,
+          contextWindow: serverWindow,
+        } = sessionPayloadToUiMessages(refreshed)
+        const latestServerUser = [...refreshedMessages]
+          .reverse()
+          .find((m) => m.role === 'user')
+        const serverTurnText = (
+          latestServerUser?.metadata as { atomicTurnText?: string } | undefined
+        )?.atomicTurnText
         const postLiveWindow = await resolveLiveAgentContextWindow(
           provider,
           selectedModel
         )
         updateThread(threadId, (prev) => ({
           ...prev,
+          messages: serverTurnText
+            ? prev.messages.map((m) =>
+                m.id === userMsg.id
+                  ? {
+                      ...m,
+                      metadata: {
+                        ...(m.metadata && typeof m.metadata === 'object'
+                          ? m.metadata
+                          : {}),
+                        atomicTurnText: serverTurnText,
+                      },
+                    }
+                  : m
+              )
+            : prev.messages,
           context: {
             tokens: contextTokens ?? draft.tokens ?? prev.context.tokens,
             contextWindow:
@@ -970,7 +1070,7 @@ export async function rewindAtomicAgentAt(
       try {
         const refreshed = await getAtomicAgentSession(sessionId)
         const hydrated = sessionPayloadToUiMessages(refreshed)
-        nextMessages = hydrated.messages
+        nextMessages = mergePersistedUserImages(hydrated.messages, keptLocal)
         nextPlan = hydrated.plan
         nextContextTokens = hydrated.contextTokens
       } catch {
@@ -1023,8 +1123,9 @@ export async function rewindAtomicAgentAt(
     }))
   }
 
-  if (rewindConversation && restoredText.trim()) {
-    usePrompt.getState().setDraft(threadId, restoredText)
+  const cleanRestoredText = stripAtomicAttachedImagesBlock(restoredText)
+  if (rewindConversation && cleanRestoredText) {
+    usePrompt.getState().setDraft(threadId, cleanRestoredText)
   }
 
   const touchedFiles = restoredCount + deletedCount

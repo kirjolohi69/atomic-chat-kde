@@ -86,6 +86,17 @@ pub struct TurnImageAttachment {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TurnVisionProvider {
+    pub provider_id: String,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    pub model: String,
+    #[serde(default)]
+    pub custom_headers: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RunTurnRequest {
     pub thread_id: String,
     pub session_id: Option<String>,
@@ -96,6 +107,8 @@ pub struct RunTurnRequest {
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub attachments: Vec<TurnImageAttachment>,
+    #[serde(default)]
+    pub vision_provider: Option<TurnVisionProvider>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1298,6 +1311,199 @@ fn stage_image_attachments(
     sandbox_paths
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn describe_remote_image_attachments(
+    provider: &TurnVisionProvider,
+    attachments: &[TurnImageAttachment],
+    user_message: &str,
+) -> Result<String, String> {
+    const MAX_IMAGES: usize = 4;
+    let base = provider.base_url.trim().trim_end_matches('/');
+    if base.is_empty() || provider.model.trim().is_empty() {
+        return Err("No vision-capable provider URL or model configured for image inspection.".into());
+    }
+
+    let is_anthropic = provider.provider_id.eq_ignore_ascii_case("anthropic")
+        || base.to_ascii_lowercase().contains("anthropic.com");
+
+    let prompt = format!(
+        "The user attached {} image(s) to their message: {:?}.\n\
+Transcribe and describe every attached image accurately and verbatim so a coding agent working in another environment can see everything in it:\n\
+- Transcribe all visible text, headings, code, commands, file paths, PR/issue numbers, error messages, URLs, buttons, and labels faithfully.\n\
+- Briefly describe the UI/layout context (which app/window/screen it is).\n\
+- Never guess or invent anything not clearly visible in the image.",
+        attachments.len().min(MAX_IMAGES),
+        user_message.trim()
+    );
+
+    let client = http_client(Some(180));
+    let mut descriptions: Vec<String> = Vec::new();
+
+    for (idx, item) in attachments.iter().take(MAX_IMAGES).enumerate() {
+        if !item.data_url.starts_with("data:image/") {
+            continue;
+        }
+        let label = if item.name.trim().is_empty() {
+            format!("image-{}", idx + 1)
+        } else {
+            item.name.trim().to_string()
+        };
+
+        let resp = if is_anthropic {
+            let Some((_, b64)) = item.data_url.split_once("base64,") else {
+                continue;
+            };
+            let url = if base.ends_with("/messages") {
+                base.to_string()
+            } else if base.ends_with("/v1") {
+                format!("{base}/messages")
+            } else {
+                format!("{base}/v1/messages")
+            };
+            let body = json!({
+                "model": provider.model,
+                "max_tokens": 1600,
+                "temperature": 0.1,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": item.mime_type,
+                                "data": b64.trim(),
+                            }
+                        },
+                        { "type": "text", "text": prompt }
+                    ]
+                }]
+            });
+            let mut req = client
+                .post(&url)
+                .header("anthropic-version", "2023-06-01")
+                .json(&body);
+            if let Some(ref key) = provider.api_key {
+                if !key.trim().is_empty() {
+                    req = req.header("x-api-key", key.trim());
+                }
+            }
+            for (k, v) in &provider.custom_headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            req.send()
+                .await
+                .map_err(|e| format!("Failed to inspect attached image '{label}' via Anthropic: {e}"))?
+        } else {
+            let url = if base.ends_with("/chat/completions") {
+                base.to_string()
+            } else {
+                format!("{base}/chat/completions")
+            };
+            let body = json!({
+                "model": provider.model,
+                "stream": false,
+                "temperature": 0.1,
+                "max_tokens": 1600,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        { "type": "text", "text": prompt },
+                        {
+                            "type": "image_url",
+                            "image_url": { "url": item.data_url }
+                        }
+                    ]
+                }]
+            });
+            let mut req = client.post(&url).json(&body);
+            if let Some(ref key) = provider.api_key {
+                if !key.trim().is_empty() {
+                    req = req.bearer_auth(key.trim());
+                }
+            }
+            for (k, v) in &provider.custom_headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            req.send().await.map_err(|e| {
+                format!(
+                    "Failed to inspect attached image '{label}' via {}: {e}",
+                    provider.model
+                )
+            })?
+        };
+
+        let status = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(format!(
+                "Vision inspection of '{label}' with {} failed (HTTP {status}): {}",
+                provider.model,
+                body_text.chars().take(240).collect::<String>()
+            ));
+        }
+        let parsed: Value = serde_json::from_str(&body_text).map_err(|e| {
+            format!(
+                "Invalid JSON returned by {} during image inspection: {e}",
+                provider.model
+            )
+        })?;
+
+        let extracted = if is_anthropic {
+            parsed
+                .get("content")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| item.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default()
+        } else {
+            parsed
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(|choice| choice.get("message"))
+                .and_then(|msg| msg.get("content"))
+                .and_then(|content| {
+                    if let Some(s) = content.as_str() {
+                        Some(s.to_string())
+                    } else if let Some(parts) = content.as_array() {
+                        Some(
+                            parts
+                                .iter()
+                                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        )
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default()
+        };
+
+        let trimmed = extracted.trim();
+        if trimmed.is_empty() {
+            return Err(format!(
+                "Vision model {} returned an empty description for attached image '{label}'.",
+                provider.model
+            ));
+        }
+        descriptions.push(format!(
+            "### Attached image: {label} (inspected by {})\n{trimmed}",
+            provider.model
+        ));
+    }
+
+    if descriptions.is_empty() {
+        return Err("No valid image data URLs found in attachments.".into());
+    }
+    Ok(descriptions.join("\n\n"))
+}
+
 #[tauri::command]
 pub async fn atomic_agent_run_turn<R: Runtime>(
     app: AppHandle<R>,
@@ -1333,19 +1539,46 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
         }
 
         let mut composed_message = request.message.clone();
-        if !request.attachments.is_empty()
-            && env_cfg.target == environment::AgentTargetKind::LocalSandbox
-        {
-            let staged = stage_image_attachments(&state_dir, &request.attachments);
-            if !staged.is_empty() {
-                let refs = staged
-                    .iter()
-                    .map(|p| format!("- {p}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
+        if !request.attachments.is_empty() {
+            if env_cfg.target == environment::AgentTargetKind::LocalSandbox {
+                let staged = stage_image_attachments(&state_dir, &request.attachments);
+                if !staged.is_empty() {
+                    let refs = staged
+                        .iter()
+                        .map(|p| format!("- {p}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    composed_message.push_str(&format!(
+                        "\n\n<atomic_attached_images>\n[Attached images saved in workspace — inspect them with vision.describe:\n{refs}]\n</atomic_attached_images>"
+                    ));
+                }
+            } else {
+                let _ = on_event.send(json!({
+                    "event": "turn_phase",
+                    "data": { "label": "Inspecting attached image…" }
+                }));
+                let vision_provider = request.vision_provider.as_ref().ok_or_else(|| {
+                    "Cannot send attached images to a Remote VM without an active vision-capable model."
+                        .to_string()
+                })?;
+                let visual_summary = tokio::select! {
+                    _ = cancel.cancelled() => {
+                        state.turns.lock().await.remove(&request.thread_id);
+                        return Err("Cancelled".into());
+                    }
+                    res = describe_remote_image_attachments(
+                        vision_provider,
+                        &request.attachments,
+                        &request.message,
+                    ) => res?,
+                };
                 composed_message.push_str(&format!(
-                    "\n\n[Attached images saved in workspace — inspect them with vision.describe:\n{refs}]"
+                    "\n\n<atomic_attached_images>\nThe user attached image(s) that were inspected directly by the local vision model. Treat the transcription below as the exact contents of the attached image(s):\n\n{visual_summary}\n</atomic_attached_images>"
                 ));
+                let _ = on_event.send(json!({
+                    "event": "turn_phase",
+                    "data": { "label": "Sending image context to agent…" }
+                }));
             }
         }
 

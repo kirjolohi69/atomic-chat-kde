@@ -293,4 +293,22 @@ describe('atomic-agent events & config helpers', () => {
     expect(hydrated.contextTokens).toBe(51200)
     expect(hydrated.contextWindow).toBe(131072)
   })
+
+  it('strips internal <atomic_attached_images> context blocks from display text while preserving raw turn text for Rewind', () => {
+    const rawUserTurn =
+      'Check this screenshot\n\n<atomic_attached_images>\n### Attached image: screen.png\nPR #69 Actions run\n</atomic_attached_images>'
+    const hydrated = sessionPayloadToUiMessages({
+      id: 'sess-img-1',
+      turns: [{ kind: 'user', text: rawUserTurn, at: 2000 }],
+    })
+
+    expect(hydrated.messages).toHaveLength(1)
+    expect(hydrated.messages[0].parts).toEqual([
+      { type: 'text', text: 'Check this screenshot' },
+    ])
+    expect(
+      (hydrated.messages[0].metadata as { atomicTurnText?: string })
+        ?.atomicTurnText
+    ).toBe(rawUserTurn)
+  })
 })

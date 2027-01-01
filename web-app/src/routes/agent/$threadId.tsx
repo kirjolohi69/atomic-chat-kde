@@ -337,9 +337,15 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                         .join('\n')
                         .trim()
                     : ''
+                  const rawTurnText =
+                    isUser &&
+                    typeof (message.metadata as { atomicTurnText?: unknown } | undefined)
+                      ?.atomicTurnText === 'string'
+                      ? (message.metadata as { atomicTurnText: string }).atomicTurnText
+                      : userText
                   const canRewind =
                     isUser &&
-                    Boolean(userText) &&
+                    Boolean(rawTurnText) &&
                     !view.streaming &&
                     !view.starting &&
                     !view.compacting
@@ -348,7 +354,11 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                     <Fragment key={message.id}>
                       <div className="group/agent-msg">
                         <MessageItem
-                          agentFiles={agentFiles}
+                          agentFiles={
+                            daemonStatus?.target === 'remote_vm'
+                              ? undefined
+                              : agentFiles
+                          }
                           message={message}
                           status={view.streaming ? 'streaming' : 'ready'}
                           isFirstMessage={i === 0}
@@ -365,7 +375,8 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
                               onClick={() =>
                                 setRewindTarget({
                                   priorQuestions,
-                                  text: userText,
+                                  text: rawTurnText,
+                                  displayText: userText,
                                 })
                               }
                               className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground opacity-65 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 group-hover/agent-msg:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

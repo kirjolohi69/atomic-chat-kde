@@ -494,6 +494,18 @@ export function applyAtomicAgentTurnEvent(
   }
 }
 
+const ATTACHED_IMAGES_BLOCK_RE =
+  /\s*<atomic_attached_images>[\s\S]*?<\/atomic_attached_images>\s*/g
+
+/**
+ * Remove the internal `<atomic_attached_images>...</atomic_attached_images>`
+ * visual-transcription / workspace-staging block appended to user turns so chat
+ * bubbles and restored Rewind drafts show only what the user actually typed.
+ */
+export function stripAtomicAttachedImagesBlock(text: string): string {
+  return text.replace(ATTACHED_IMAGES_BLOCK_RE, '\n\n').trim()
+}
+
 /**
  * Parse a `GET /api/sessions/{id}` payload into `UIMessage[]` when reopening or
  * rewinding a saved Atomic Agent thread.
@@ -546,14 +558,18 @@ export function sessionPayloadToUiMessages(
         // Mid-turn steered notes fold into the active macro-turn rather than
         // starting a new user message (keeps Rewind `priorQuestions` aligned).
         if (rec.steered === true) return
-        const text = typeof rec.text === 'string' ? rec.text : ''
-        if (!text.trim()) return
+        const rawText = typeof rec.text === 'string' ? rec.text : ''
+        if (!rawText.trim()) return
+        const cleanText = stripAtomicAttachedImagesBlock(rawText)
         currentAssistant = null
         messages.push({
           id: `aa-turn-user-${index}`,
           role: 'user',
-          parts: [{ type: 'text', text }],
-          metadata: { createdAt: at },
+          parts: [{ type: 'text', text: cleanText || '[Attached image]' }],
+          metadata: {
+            createdAt: at,
+            ...(cleanText !== rawText ? { atomicTurnText: rawText } : {}),
+          },
         })
         return
       }

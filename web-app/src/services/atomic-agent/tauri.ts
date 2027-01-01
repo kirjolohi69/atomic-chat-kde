@@ -90,6 +90,14 @@ export type TurnImageAttachment = {
   mimeType: string
 }
 
+export type TurnVisionProvider = {
+  providerId: string
+  baseUrl: string
+  apiKey?: string | null
+  model: string
+  customHeaders?: Record<string, string>
+}
+
 export type AtomicAgentRunTurnRequest = {
   threadId: string
   sessionId?: string
@@ -99,6 +107,7 @@ export type AtomicAgentRunTurnRequest = {
   projectName?: string
   reasoningEffort?: string
   attachments?: TurnImageAttachment[]
+  visionProvider?: TurnVisionProvider
 }
 
 export type AtomicAgentStreamEnvelope = {
