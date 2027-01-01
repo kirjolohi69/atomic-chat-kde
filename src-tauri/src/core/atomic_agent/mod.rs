@@ -516,13 +516,19 @@ pub fn merge_provider_into_config(
         model_entry["contextWindow"] = json!(ctx);
     }
 
+    // Keep synced OpenAI-compatible providers (including local/LAN Ollama) on
+    // Atomic Agent's `"cloud"` append-only prompt projection (`tail: ""`).
+    // `"local"` mode appends a dynamic ~900-token tail message after the
+    // conversation on every step, which shifts backward on the next tool turn
+    // and invalidates hybrid-recurrent / SWA checkpoints (e.g. Qwen4 Gated
+    // DeltaNet), forcing a full 0 -> N prompt re-prefill on every step.
     let mut provider_entry = json!({
         "id": entry_id,
         "kind": kind,
         "baseUrl": base_url,
         "defaultChatModel": req.model,
         "model": req.model,
-        "modelMode": if local { "local" } else { "cloud" },
+        "modelMode": "cloud",
         "supportsTools": req.supports_tools,
         "supportsVision": req.supports_vision,
         "models": [model_entry],
@@ -2562,7 +2568,7 @@ mod tests {
     }
 
     #[test]
-    fn lan_ollama_sets_local_mode_and_forwards_reasoning_effort() {
+    fn lan_ollama_uses_append_only_cloud_mode_and_forwards_reasoning_effort() {
         assert!(is_local_url("http://192.168.68.58:11434"));
         assert!(is_local_url("http://10.0.0.5:11434/v1"));
         assert!(is_local_url("http://172.16.4.12:11434"));
@@ -2584,7 +2590,7 @@ mod tests {
         let (serialized, _, _) = merge_provider_into_config(None, &req).unwrap();
         let parsed: Value = serde_json::from_str(&serialized).unwrap();
         let entry = &parsed["llm"]["providers"][0];
-        assert_eq!(entry["modelMode"], "local");
+        assert_eq!(entry["modelMode"], "cloud");
         assert_eq!(entry["extraBody"]["reasoning_effort"], "high");
 
         let req_off = SyncProviderRequest {
