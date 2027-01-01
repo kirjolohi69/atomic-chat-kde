@@ -94,8 +94,14 @@ function ResizeHandle({
 }) {
   return (
     <PanelResizeHandle
+      disabled={hidden}
+      hitAreaMargins={{ coarse: 8, fine: 0 }}
       onDragging={onDragging}
-      className={`group relative z-20 -mx-2 w-4 cursor-ew-resize border-0 bg-transparent p-0 outline-none transition-all ease-linear ${hidden ? 'invisible pointer-events-none' : ''}`}
+      className={
+        hidden
+          ? 'invisible pointer-events-none w-0 mx-0 border-0 bg-transparent p-0 outline-none'
+          : 'group relative z-20 -mx-1 w-2 cursor-ew-resize border-0 bg-transparent p-0 outline-none transition-all ease-linear after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full hover:after:bg-border'
+      }
     />
   )
 }

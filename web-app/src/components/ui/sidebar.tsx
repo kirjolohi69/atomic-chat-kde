@@ -671,8 +671,9 @@ const SidebarRail = React.forwardRef<
       if (bounded !== currentPx) setWidth(pxToRem(bounded))
     }
 
-    // Over the page (a compact window) there is nothing to make room for.
-    if (compact) return null
+    // Over the page (a compact window) or when the sidebar is collapsed,
+    // do not leave an invisible draggable handle along the left edge.
+    if (compact || collapsed) return null
 
     return (
       <div
@@ -684,8 +685,7 @@ const SidebarRail = React.forwardRef<
         aria-valuenow={Math.round(currentPx)}
         aria-valuemin={Math.round(minPx)}
         aria-valuemax={Math.round(maxPx)}
-        aria-hidden={collapsed || undefined}
-        tabIndex={collapsed ? -1 : 0}
+        tabIndex={0}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
         onDoubleClick={(event) => {
@@ -693,13 +693,10 @@ const SidebarRail = React.forwardRef<
           setWidth(SIDEBAR_WIDTH)
         }}
         className={cn(
-          //* No visible line (::after) on hover, only resizing and the cursor;
-          // keyboard focus shows one so the handle can be found.
-          'absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 border-0 bg-transparent p-0 outline-none transition-all ease-linear sm:flex',
-          'after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full focus-visible:after:bg-ring',
-          'group-data-[side=left]:-right-4 group-data-[side=right]:left-0',
+          'absolute inset-y-0 z-20 hidden w-3 -translate-x-1/2 border-0 bg-transparent p-0 outline-none transition-all ease-linear sm:flex',
+          'after:absolute after:inset-y-3 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:rounded-full hover:after:bg-border focus-visible:after:bg-ring',
+          'group-data-[side=left]:-right-3 group-data-[side=right]:left-0',
           'cursor-ew-resize group-data-[side=left]:cursor-ew-resize group-data-[side=right]:cursor-ew-resize',
-          '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
           'group-data-[collapsible=offcanvas]:translate-x-0',
           '[[data-side=left][data-collapsible=offcanvas]_&]:-right-1',
           '[[data-side=right][data-collapsible=offcanvas]_&]:-left-1',

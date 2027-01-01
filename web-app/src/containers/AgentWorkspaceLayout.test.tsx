@@ -84,15 +84,25 @@ vi.mock('react-resizable-panels', () => ({
   ),
   PanelResizeHandle: ({
     onDragging,
+    disabled,
   }: {
     onDragging?: (dragging: boolean) => void
+    disabled?: boolean
   }) =>
     onDragging ? (
-      <button type="button" onClick={() => onDragging(false)}>
+      <button
+        type="button"
+        data-testid="resize-handle-right"
+        data-disabled={String(Boolean(disabled))}
+        onClick={() => onDragging(false)}
+      >
         Finish right resize
       </button>
     ) : (
-      <div />
+      <div
+        data-testid="resize-handle-preview"
+        data-disabled={String(Boolean(disabled))}
+      />
     ),
 }))
 
@@ -1072,5 +1082,23 @@ describe('conversation results in the workspace', () => {
     await waitFor(() => expect(screen.queryByText('print(42)')).toBeNull())
     rerender(layout('b'))
     expect(open()).toBeVisible()
+  })
+
+  it('disables hidden resize handles when side panels are closed so the right scrollbar stays interactive', () => {
+    render(layout('a'))
+    expect(screen.getByTestId('resize-handle-preview')).toHaveAttribute(
+      'data-disabled',
+      'true'
+    )
+    expect(screen.getByTestId('resize-handle-right')).toHaveAttribute(
+      'data-disabled',
+      'true'
+    )
+
+    fireEvent.click(open())
+    expect(screen.getByTestId('resize-handle-right')).toHaveAttribute(
+      'data-disabled',
+      'false'
+    )
   })
 })

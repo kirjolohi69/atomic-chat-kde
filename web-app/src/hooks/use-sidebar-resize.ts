@@ -452,12 +452,25 @@ export function useSidebarResize({
 			setIsDraggingRail(false);
 		};
 
-		document.addEventListener("mousemove", handleMouseMove);
+		const handleMouseMoveGuarded = (e: MouseEvent) => {
+			if (!isInteractingWithRail.current) return;
+			// On Wayland/WebKitGTK a mouseup outside the window or over a native
+			// widget can be missed; release immediately if left button is up.
+			if ((e.buttons & 1) === 0) {
+				handleMouseUp();
+				return;
+			}
+			handleMouseMove(e);
+		};
+
+		document.addEventListener("mousemove", handleMouseMoveGuarded);
 		document.addEventListener("mouseup", handleMouseUp);
+		window.addEventListener("blur", handleMouseUp);
 
 		return () => {
-			document.removeEventListener("mousemove", handleMouseMove);
+			document.removeEventListener("mousemove", handleMouseMoveGuarded);
 			document.removeEventListener("mouseup", handleMouseUp);
+			window.removeEventListener("blur", handleMouseUp);
 		};
 	}, [
 		onResize,
