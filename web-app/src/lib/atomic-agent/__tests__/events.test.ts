@@ -93,6 +93,24 @@ describe('atomic-agent events & config helpers', () => {
       supportsVision: false,
       supportsTools: true,
     })
+
+    const overridden = buildSyncProviderPayload(
+      {
+        provider: 'ollama',
+        base_url: 'http://localhost:11434/v1',
+        api_key: '',
+        active: true,
+        models: [],
+        settings: [],
+      } as unknown as ModelProvider,
+      {
+        id: 'qwen4:35b-a3b-q4_K_M',
+        contextLength: 1048576,
+        capabilities: ['completion', 'tools'],
+      } as unknown as Model,
+      131072
+    )
+    expect(overridden.contextWindow).toBe(131072)
   })
 
   it('reduces reasoning, plan updates, tool calls, tool results, and text chunks', () => {
@@ -174,7 +192,7 @@ describe('atomic-agent events & config helpers', () => {
     })
   })
 
-  it('hydrates saved Atomic Agent session messages and plan items', () => {
+  it('hydrates saved Atomic Agent session messages, plan items, and real contextUsage', () => {
     const hydrated = sessionPayloadToUiMessages({
       session: {
         messages: [
@@ -184,6 +202,10 @@ describe('atomic-agent events & config helpers', () => {
         plan: {
           items: [{ step: 'Create counter.ts', status: 'completed' }],
         },
+        contextUsage: {
+          tokens: 48210,
+          contextWindow: 131072,
+        },
       },
     })
     expect(hydrated.messages).toHaveLength(2)
@@ -192,5 +214,17 @@ describe('atomic-agent events & config helpers', () => {
     expect(hydrated.plan).toEqual([
       { step: 'Create counter.ts', status: 'completed' },
     ])
+    expect(hydrated.contextTokens).toBe(48210)
+    expect(hydrated.contextWindow).toBe(131072)
+
+    const unknownUsage = sessionPayloadToUiMessages({
+      messages: [],
+      contextUsage: {
+        tokens: null,
+        contextWindow: 131072,
+      },
+    })
+    expect(unknownUsage.contextTokens).toBeNull()
+    expect(unknownUsage.contextWindow).toBe(131072)
   })
 })

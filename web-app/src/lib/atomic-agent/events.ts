@@ -148,7 +148,8 @@ export function partitionAgentAttachments(
 
 export function buildSyncProviderPayload(
   provider: ModelProvider,
-  model: Model
+  model: Model,
+  liveContextWindow?: number
 ): AtomicAgentSyncProviderRequest {
   const customHeaders: Record<string, string> = {}
   for (const header of provider.custom_header ?? []) {
@@ -159,13 +160,17 @@ export function buildSyncProviderPayload(
   const caps = model.capabilities ?? []
   const ctxSetting = Number(model.settings?.ctx_len?.controller_props?.value)
   const contextWindow =
-    Number.isFinite(ctxSetting) && ctxSetting > 0
-      ? ctxSetting
-      : typeof model.contextLength === 'number' &&
-          Number.isFinite(model.contextLength) &&
-          model.contextLength > 0
-        ? model.contextLength
-        : undefined
+    typeof liveContextWindow === 'number' &&
+    Number.isFinite(liveContextWindow) &&
+    liveContextWindow > 0
+      ? liveContextWindow
+      : Number.isFinite(ctxSetting) && ctxSetting > 0
+        ? ctxSetting
+        : typeof model.contextLength === 'number' &&
+            Number.isFinite(model.contextLength) &&
+            model.contextLength > 0
+          ? model.contextLength
+          : undefined
 
   return {
     providerId: provider.provider,
@@ -479,7 +484,12 @@ export function applyAtomicAgentTurnEvent(
  */
 export function sessionPayloadToUiMessages(
   payload: Record<string, unknown>
-): { messages: UIMessage[]; plan: AtomicAgentPlanItem[] } {
+): {
+  messages: UIMessage[]
+  plan: AtomicAgentPlanItem[]
+  contextTokens: number | null
+  contextWindow: number | null
+} {
   const session = asRecord(payload.session) ?? payload
   const rawMessages = Array.isArray(session.messages)
     ? session.messages
@@ -536,5 +546,21 @@ export function sessionPayloadToUiMessages(
     })
     .filter((item) => item.step.length > 0)
 
-  return { messages, plan }
+  const ctxUsage = asRecord(session.contextUsage) ?? asRecord(payload.contextUsage)
+  const rawCtxTokens = ctxUsage?.tokens
+  const contextTokens =
+    typeof rawCtxTokens === 'number' &&
+    Number.isFinite(rawCtxTokens) &&
+    rawCtxTokens >= 0
+      ? rawCtxTokens
+      : null
+  const rawCtxWindow = ctxUsage?.contextWindow
+  const contextWindow =
+    typeof rawCtxWindow === 'number' &&
+    Number.isFinite(rawCtxWindow) &&
+    rawCtxWindow > 0
+      ? rawCtxWindow
+      : null
+
+  return { messages, plan, contextTokens, contextWindow }
 }

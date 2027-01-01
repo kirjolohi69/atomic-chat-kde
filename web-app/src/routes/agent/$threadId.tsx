@@ -32,6 +32,7 @@ import { resolveAgentWorkspaceRoot } from '@/services/agent/tauri'
 import { useComposerSecureEnvironment } from '@/hooks/useSecureEnvironments'
 import { useAgentMode } from '@/hooks/useAgentMode'
 import { useInitialMessage } from '@/hooks/useInitialMessage'
+import { useModelProvider } from '@/hooks/useModelProvider'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import {
   clearAtomicAgentError,
@@ -39,6 +40,7 @@ import {
   connectAtomicAgentThread,
   emptyAtomicAgentView,
   recordAtomicAgentError,
+  refreshAtomicAgentContextWindow,
   sendAtomicAgentMessage,
   stopAtomicAgentTurn,
   syncAtomicAgentCodingMode,
@@ -68,6 +70,8 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
   const initial = useInitialMessage((state) => state.byThread[id])
   const planning = useAgentMode((s) => Boolean(s.planModes[id]))
   const approvalMode = useAgentMode((s) => s.approvalModes[id] ?? 'manual')
+  const selectedProvider = useModelProvider((s) => s.selectedProvider)
+  const selectedModelId = useModelProvider((s) => s.selectedModel?.id)
   const [connected, setConnected] = useState(false)
   const [rewindTarget, setRewindTarget] = useState<RewindTarget | null>(null)
 
@@ -173,6 +177,12 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
     if (!connected) return
     void syncAtomicAgentCodingMode(id)
   }, [connected, id, planning, approvalMode])
+
+  // Refresh the displayed context window when switching models/providers or restarting Ollama.
+  useEffect(() => {
+    if (!exists || !selectedProvider || !selectedModelId) return
+    void refreshAtomicAgentContextWindow(id)
+  }, [exists, id, selectedProvider, selectedModelId])
 
   if (!thread)
     return (

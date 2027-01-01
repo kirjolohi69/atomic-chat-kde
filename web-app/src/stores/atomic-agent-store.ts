@@ -15,6 +15,10 @@ import {
   convertThreadMessagesToUIMessages,
   extractContentPartsFromUIMessage,
 } from '@/lib/messages'
+import {
+  fetchOllamaLiveContextLength,
+  isOllamaProvider,
+} from '@/lib/ollama-metadata'
 import { resolveAssistantForThread } from '@/lib/samplingParams'
 import {
   applyAtomicAgentTurnEvent,
@@ -261,11 +265,68 @@ async function persistUiMessageToThread(threadId: string, message: UIMessage) {
   }
 }
 
+async function resolveLiveAgentContextWindow(
+  provider: ModelProvider,
+  model: Model
+): Promise<number | undefined> {
+  if (isOllamaProvider(provider.provider)) {
+    const live = await fetchOllamaLiveContextLength(provider, model.id)
+    if (live && live.contextLength > 0) {
+      if (live.source === 'ps' || live.source === 'env') {
+        const latestState = useModelProvider.getState()
+        const current = latestState.getProviderByName(provider.provider)
+        const existing = current?.models.find((m) => m.id === model.id)
+        if (current && existing && existing.contextLength !== live.contextLength) {
+          latestState.updateProvider(provider.provider, {
+            models: current.models.map((m) =>
+              m.id === model.id ? { ...m, contextLength: live.contextLength } : m
+            ),
+          })
+        }
+      }
+      return live.contextLength
+    }
+  }
+  const ctxSetting = Number(model.settings?.ctx_len?.controller_props?.value)
+  if (Number.isFinite(ctxSetting) && ctxSetting > 0) return ctxSetting
+  if (
+    typeof model.contextLength === 'number' &&
+    Number.isFinite(model.contextLength) &&
+    model.contextLength > 0
+  ) {
+    return model.contextLength
+  }
+  return undefined
+}
+
+export async function refreshAtomicAgentContextWindow(
+  threadId: string
+): Promise<number | undefined> {
+  const { selectedModel, selectedProvider, getProviderByName } =
+    useModelProvider.getState()
+  const provider = selectedProvider
+    ? getProviderByName(selectedProvider)
+    : undefined
+  if (!selectedModel || !provider) return undefined
+  const liveWindow = await resolveLiveAgentContextWindow(provider, selectedModel)
+  if (liveWindow && liveWindow > 0) {
+    updateThread(threadId, (prev) => ({
+      ...prev,
+      context: {
+        tokens: prev.context.tokens,
+        contextWindow: liveWindow,
+      },
+    }))
+  }
+  return liveWindow
+}
+
 export async function connectAtomicAgentThread(threadId: string): Promise<void> {
   useAtomicAgentStore.setState({ activeThreadId: threadId })
-  const [status] = await Promise.all([
+  const [status, , liveWindow] = await Promise.all([
     refreshAtomicAgentStatus(),
     refreshAtomicAgentEnvironment(),
+    refreshAtomicAgentContextWindow(threadId),
   ])
   const existingView = useAtomicAgentStore.getState().threads[threadId]
   const savedSessionId =
@@ -281,18 +342,24 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
     }))
   }
 
-  // Hydrate messages if this thread hasn't loaded into memory yet.
+  // Hydrate messages and real context occupancy if this thread hasn't loaded yet.
   if (!existingView || existingView.messages.length === 0) {
     let hydrated = false
     if (savedSessionId && status.available) {
       try {
         const sessionPayload = await getAtomicAgentSession(savedSessionId)
-        const { messages, plan } = sessionPayloadToUiMessages(sessionPayload)
-        if (messages.length > 0 || plan.length > 0) {
+        const { messages, plan, contextTokens, contextWindow } =
+          sessionPayloadToUiMessages(sessionPayload)
+        if (messages.length > 0 || plan.length > 0 || contextTokens !== null) {
           updateThread(threadId, (prev) => ({
             ...prev,
             messages: messages.length > 0 ? messages : prev.messages,
             plan: plan.length > 0 ? plan : prev.plan,
+            context: {
+              tokens: contextTokens ?? prev.context.tokens,
+              contextWindow:
+                liveWindow ?? contextWindow ?? prev.context.contextWindow,
+            },
           }))
           hydrated = true
         }
@@ -314,6 +381,24 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
       } catch {
         // Fresh thread with no messages yet.
       }
+    }
+  } else if (savedSessionId && status.available) {
+    // Refresh live context occupancy from the server session even when messages
+    // are already in memory (e.g. switching tabs or after Ollama context changed).
+    try {
+      const sessionPayload = await getAtomicAgentSession(savedSessionId)
+      const { contextTokens, contextWindow } =
+        sessionPayloadToUiMessages(sessionPayload)
+      updateThread(threadId, (prev) => ({
+        ...prev,
+        context: {
+          tokens: contextTokens ?? prev.context.tokens,
+          contextWindow:
+            liveWindow ?? contextWindow ?? prev.context.contextWindow,
+        },
+      }))
+    } catch {
+      // Non-fatal: keep existing view context.
     }
   }
 
@@ -410,7 +495,15 @@ export async function sendAtomicAgentMessage(
     return
   }
 
-  const syncPayload = buildSyncProviderPayload(provider, selectedModel)
+  const liveContextWindow = await resolveLiveAgentContextWindow(
+    provider,
+    selectedModel
+  )
+  const syncPayload = buildSyncProviderPayload(
+    provider,
+    selectedModel,
+    liveContextWindow
+  )
   const partitioned = partitionAgentAttachments(files, syncPayload.supportsVision)
   for (const warning of partitioned.warnings) {
     toast.warning(warning)
@@ -552,7 +645,7 @@ export async function sendAtomicAgentMessage(
             error: snapshot.error ?? prev.error,
             sessionId: snapshot.sessionId ?? prev.sessionId,
             context: {
-              tokens: snapshot.tokens ?? prev.context.tokens,
+              tokens: prev.context.tokens,
               contextWindow: prev.context.contextWindow,
             },
             fileRevision: snapshot.didTouchFiles
@@ -566,14 +659,46 @@ export async function sendAtomicAgentMessage(
       }
     )
 
-    if (result.sessionId) {
-      persistAtomicSessionId(threadId, result.sessionId)
+    const resolvedSessionId = result.sessionId ?? draft.sessionId
+    if (resolvedSessionId) {
+      persistAtomicSessionId(threadId, resolvedSessionId)
       useAtomicAgentStore.setState((state) => ({
         sessionToThread: {
           ...state.sessionToThread,
-          [result.sessionId!]: threadId,
+          [resolvedSessionId]: threadId,
         },
       }))
+      // Fetch authoritative current window occupancy (`session.contextUsage.tokens`)
+      // rather than the cumulative multi-step spend sum from SSE `usage`.
+      try {
+        const refreshed = await getAtomicAgentSession(resolvedSessionId)
+        const { contextTokens, contextWindow: serverWindow } =
+          sessionPayloadToUiMessages(refreshed)
+        const postLiveWindow = await resolveLiveAgentContextWindow(
+          provider,
+          selectedModel
+        )
+        updateThread(threadId, (prev) => ({
+          ...prev,
+          context: {
+            tokens: contextTokens ?? draft.tokens ?? prev.context.tokens,
+            contextWindow:
+              postLiveWindow ??
+              serverWindow ??
+              (contextWindow || prev.context.contextWindow),
+          },
+        }))
+      } catch {
+        if (draft.tokens !== undefined) {
+          updateThread(threadId, (prev) => ({
+            ...prev,
+            context: {
+              tokens: draft.tokens ?? prev.context.tokens,
+              contextWindow: prev.context.contextWindow,
+            },
+          }))
+        }
+      }
     }
 
     if (draft.assistantMessage.parts.length > 0) {
@@ -630,6 +755,21 @@ export async function compactAtomicAgentThread(
   }))
   try {
     await compactAtomicAgent(sessionId, instructions)
+    try {
+      const refreshed = await getAtomicAgentSession(sessionId)
+      const { contextTokens } = sessionPayloadToUiMessages(refreshed)
+      if (contextTokens !== null) {
+        updateThread(threadId, (prev) => ({
+          ...prev,
+          context: {
+            tokens: contextTokens,
+            contextWindow: prev.context.contextWindow,
+          },
+        }))
+      }
+    } catch {
+      // Non-fatal
+    }
     toast.success('Compacted agent context')
   } catch (err) {
     toast.error(
@@ -824,11 +964,13 @@ export async function rewindAtomicAgentAt(
     if (rewindConversation) {
       let nextMessages = keptLocal
       let nextPlan = keptLocal.length === 0 ? [] : (view?.plan ?? [])
+      let nextContextTokens: number | null | undefined
       try {
         const refreshed = await getAtomicAgentSession(sessionId)
         const hydrated = sessionPayloadToUiMessages(refreshed)
         nextMessages = hydrated.messages
         nextPlan = hydrated.plan
+        nextContextTokens = hydrated.contextTokens
       } catch {
         // Fall back to locally sliced messages if session fetch fails.
       }
@@ -839,6 +981,15 @@ export async function rewindAtomicAgentAt(
         plan: nextPlan,
         error: undefined,
         approvals: [],
+        context: {
+          tokens:
+            nextContextTokens !== undefined
+              ? nextContextTokens
+              : nextMessages.length === 0
+                ? null
+                : prev.context.tokens,
+          contextWindow: prev.context.contextWindow,
+        },
         fileRevision:
           restoredCount + deletedCount > 0
             ? prev.fileRevision + 1
@@ -863,6 +1014,10 @@ export async function rewindAtomicAgentAt(
       plan: keptLocal.length === 0 ? [] : prev.plan,
       error: undefined,
       approvals: [],
+      context: {
+        tokens: keptLocal.length === 0 ? null : prev.context.tokens,
+        contextWindow: prev.context.contextWindow,
+      },
     }))
   }
 
