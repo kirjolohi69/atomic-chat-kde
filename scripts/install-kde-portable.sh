@@ -18,11 +18,14 @@ INSTALL_DEPS=0
 CHECK_DEPS=0
 PRINT_BUILD_ENV=0
 SKIP_BUILD=0
+FULL_REBUILD=0
 WITH_DESKTOP=0
 ARCHIVE_PATH=""
 MARCH_MODE="${ATOMIC_KDE_MARCH:-auto}"
 RAM_PROFILE="${ATOMIC_KDE_RAM_PROFILE:-auto}"
+LTO_MODE="${ATOMIC_KDE_LTO:-off}"
 JOBS_OVERRIDE="${ATOMIC_KDE_BUILD_JOBS:-}"
+STAMP_DIR="$REPO_ROOT/.cache/kde-tools/stamps"
 
 ARCH_PACKAGES=(
   base-devel
@@ -66,17 +69,20 @@ Options:
   --check-deps         Verify build/runtime dependencies and exit
   --print-build-env    Show resolved CPU ISA (x86-64-v4), linker, and RAM build settings
   --march=TARGET       CPU target: auto (default) | x86-64-v4 | x86-64-v3 | native | x86-64
-  --low-ram            Force 16 GiB-safe build limits (thin LTO, 4 jobs, 4 GiB Node heap)
-  --high-ram           Force full-RAM build limits (fat LTO, all cores, 8 GiB Node heap)
+  --lto=MODE           Rust LTO mode: off (default, fast incremental) | thin | fat
+  --low-ram            Force 16 GiB-safe build limits (4 jobs, 4 GiB Node heap)
+  --high-ram           Force full-RAM build limits (all cores, 8 GiB Node heap)
   --jobs=N             Override Cargo parallel job count
+  --full               Force re-running yarn install, extensions, downloads, and icons
   --skip-build         Skip Yarn/Cargo build; repackage existing target/release binary
   --with-desktop       Also install the optional KDE Application Launcher (.desktop) entry
   --archive FILE       Also create a portable archive (.tar.zst or .tar.gz)
   -h, --help           Show this help message
 
 Examples:
-  $(basename "$0") --install-deps ~/Apps/atomic-chat-kde
-  $(basename "$0") --march=x86-64-v4 ~/Apps/atomic-chat-kde --with-desktop
+  $(basename "$0") --install-deps ~/atomic-chat-kde
+  $(basename "$0") ~/atomic-chat-kde
+  $(basename "$0") --lto=thin --full ~/atomic-chat-kde
   $(basename "$0") --print-build-env
 EOF
 }
@@ -87,9 +93,19 @@ while [ $# -gt 0 ]; do
     --check-deps)      CHECK_DEPS=1; shift ;;
     --print-build-env) PRINT_BUILD_ENV=1; shift ;;
     --skip-build)      SKIP_BUILD=1; shift ;;
+    --full)            FULL_REBUILD=1; shift ;;
     --with-desktop)    WITH_DESKTOP=1; shift ;;
     --low-ram)         RAM_PROFILE="low"; shift ;;
     --high-ram)        RAM_PROFILE="high"; shift ;;
+    --lto=*)           LTO_MODE="${1#*=}"; shift ;;
+    --lto)
+      if [ $# -lt 2 ]; then
+        echo "install-kde-portable: --lto requires a value (off|thin|fat)" >&2
+        exit 2
+      fi
+      LTO_MODE="$2"
+      shift 2
+      ;;
     --march=*)         MARCH_MODE="${1#*=}"; shift ;;
     --march)
       if [ $# -lt 2 ]; then
@@ -135,6 +151,14 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+case "$LTO_MODE" in
+  off|thin|fat) ;;
+  *)
+    echo "install-kde-portable: invalid --lto value '$LTO_MODE' (expected off, thin, or fat)" >&2
+    exit 2
+    ;;
+esac
 
 detect_cpu_march() {
   local arch
@@ -194,23 +218,36 @@ configure_build_env() {
     linker_flag="-C link-arg=-fuse-ld=lld"
   fi
 
-  # Override Cargo's upstream `opt-level = "z"` (size-focused) and `debug = 1`
-  # so personal CachyOS builds get full x86-64-v4 performance without Sentry
-  # DWARF overhead.
+  # Override Cargo's upstream `opt-level = "z"` (size-focused), `debug = 1`,
+  # `lto = "fat"`, and `incremental = false` so local CachyOS rebuilds stay
+  # fast (~20-40s incremental with mold) while keeping full -O3 + x86-64-v4.
   export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
   export CARGO_PROFILE_RELEASE_DEBUG=0
   export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off
+  export CARGO_PROFILE_RELEASE_LTO="$LTO_MODE"
+
+  if [ "$LTO_MODE" = "off" ]; then
+    export CARGO_PROFILE_RELEASE_INCREMENTAL=true
+  else
+    export CARGO_PROFILE_RELEASE_INCREMENTAL=false
+  fi
 
   if [ "$effective_ram_profile" = "low" ]; then
-    # Safe on 16 GiB RAM (avoids upstream's `lto = "fat"` + `codegen-units = 1` OOM).
-    export CARGO_PROFILE_RELEASE_LTO=thin
-    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4
+    if [ "$LTO_MODE" = "fat" ]; then
+      export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    elif [ "$LTO_MODE" = "thin" ]; then
+      export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4
+    else
+      export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8
+    fi
     export CARGO_BUILD_JOBS="${JOBS_OVERRIDE:-4}"
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}"
   else
-    # Full optimization when >= 24 GiB RAM (e.g. 64 GiB kit) is installed.
-    export CARGO_PROFILE_RELEASE_LTO=fat
-    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    if [ "$LTO_MODE" = "fat" ]; then
+      export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    else
+      export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+    fi
     export CARGO_BUILD_JOBS="${JOBS_OVERRIDE:-$(nproc 2>/dev/null || echo 8)}"
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=8192}"
   fi
@@ -264,6 +301,7 @@ ATOMIC_KDE_EFFECTIVE_RAM_PROFILE=$ATOMIC_KDE_EFFECTIVE_RAM_PROFILE
 CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS
 CARGO_PROFILE_RELEASE_OPT_LEVEL=$CARGO_PROFILE_RELEASE_OPT_LEVEL
 CARGO_PROFILE_RELEASE_LTO=$CARGO_PROFILE_RELEASE_LTO
+CARGO_PROFILE_RELEASE_INCREMENTAL=$CARGO_PROFILE_RELEASE_INCREMENTAL
 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 CARGO_PROFILE_RELEASE_DEBUG=$CARGO_PROFILE_RELEASE_DEBUG
 CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=$CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO
@@ -347,29 +385,109 @@ EOF
   echo "==> Using local Yarn $(yarn --version)"
 }
 
+compute_tree_hash() {
+  python3 - "$@" <<'PY'
+import hashlib, os, sys
+
+h = hashlib.sha256()
+skip_dirs = {'node_modules', 'dist', 'target', '.git', '.cache'}
+files = []
+
+for root_arg in sys.argv[1:]:
+    if os.path.isfile(root_arg):
+        files.append(root_arg)
+    elif os.path.isdir(root_arg):
+        for dirpath, dirnames, filenames in os.walk(root_arg):
+            dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+            for fn in sorted(filenames):
+                if fn.endswith('.tgz'):
+                    continue
+                files.append(os.path.join(dirpath, fn))
+
+for path in sorted(set(files)):
+    h.update(path.encode('utf-8', 'surrogateescape'))
+    h.update(b'\0')
+    try:
+        with open(path, 'rb') as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+    except OSError:
+        h.update(b'<missing>')
+    h.update(b'\0')
+
+print(h.hexdigest())
+PY
+}
+
+stamp_matches() {
+  local name="$1" expected="$2"
+  local file="$STAMP_DIR/${name}.sha256"
+  [ "$FULL_REBUILD" -eq 0 ] && [ -f "$file" ] && [ "$(cat "$file")" = "$expected" ]
+}
+
+write_stamp() {
+  local name="$1" value="$2"
+  mkdir -p "$STAMP_DIR"
+  printf '%s\n' "$value" > "$STAMP_DIR/${name}.sha256"
+}
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
-  echo "==> Build profile: march=${ATOMIC_KDE_RESOLVED_MARCH}, ram=${ATOMIC_KDE_TOTAL_RAM_GIB}GiB (${ATOMIC_KDE_EFFECTIVE_RAM_PROFILE}), lto=${CARGO_PROFILE_RELEASE_LTO}, jobs=${CARGO_BUILD_JOBS}"
+  echo "==> Build profile: march=${ATOMIC_KDE_RESOLVED_MARCH}, ram=${ATOMIC_KDE_TOTAL_RAM_GIB}GiB (${ATOMIC_KDE_EFFECTIVE_RAM_PROFILE}), lto=${CARGO_PROFILE_RELEASE_LTO}, incremental=${CARGO_PROFILE_RELEASE_INCREMENTAL}, cgu=${CARGO_PROFILE_RELEASE_CODEGEN_UNITS}, jobs=${CARGO_BUILD_JOBS}"
 
   bootstrap_yarn
   yarn config set -H enableImmutableInstalls false
 
-  echo "==> Installing JS dependencies & building core/extensions..."
-  yarn install
-  yarn build:tauri:plugin:api
-  yarn build:core
-  yarn build:extensions
+  yarn_hash="$(compute_tree_hash yarn.lock package.json web-app/package.json core/package.json)"
+  if stamp_matches "yarn-install" "$yarn_hash" && [ -d "$REPO_ROOT/node_modules" ]; then
+    echo "==> Skipping yarn install (unchanged; pass --full to force)"
+  else
+    echo "==> Installing JS dependencies..."
+    yarn install
+    write_stamp "yarn-install" "$yarn_hash"
+  fi
 
-  echo "==> Downloading bundled sidecars, atomic-chat-core, and atomic-agent..."
-  yarn download:bin
-  yarn download:core
-  node scripts/download-atomic-agent.mjs
+  core_ext_hash="$(compute_tree_hash core extensions src-tauri/plugins package.json)"
+  if stamp_matches "core-ext" "$core_ext_hash" \
+    && [ -d "$REPO_ROOT/core/dist" ] \
+    && compgen -G "$REPO_ROOT/src-tauri/resources/pre-install/*.tgz" >/dev/null \
+    && [ -f "$REPO_ROOT/src-tauri/resources/LICENSE" ]; then
+    echo "==> Skipping core/extensions/plugins rebuild (unchanged; pass --full to force)"
+  else
+    echo "==> Building Tauri plugin APIs, core, and extensions..."
+    yarn build:tauri:plugin:api
+    yarn build:core
+    yarn build:extensions
+    yarn copy:assets:tauri
+    write_stamp "core-ext" "$core_ext_hash"
+  fi
 
-  echo "==> Generating icons & copying Tauri assets..."
-  yarn build:icon
-  yarn copy:assets:tauri
-  node scripts/download-core.mjs --verify-only
+  sidecars_hash="$(compute_tree_hash package.json scripts/download-bin.mjs scripts/download-core.mjs scripts/download-atomic-agent.mjs)"
+  if stamp_matches "sidecars" "$sidecars_hash" \
+    && [ -x "$REPO_ROOT/src-tauri/resources/atomic-agent/atomic-agent" ] \
+    && node scripts/download-core.mjs --verify-only >/dev/null 2>&1; then
+    echo "==> Skipping sidecar/core/atomic-agent downloads (up to date; pass --full to force)"
+  else
+    echo "==> Downloading bundled sidecars, atomic-chat-core, and atomic-agent..."
+    yarn download:bin
+    yarn download:core
+    node scripts/download-atomic-agent.mjs
+    node scripts/download-core.mjs --verify-only
+    write_stamp "sidecars" "$sidecars_hash"
+  fi
 
-  echo "==> Building native release binary (${ATOMIC_KDE_RESOLVED_MARCH}, no AppImage/deb bundler)..."
+  icons_hash="$(compute_tree_hash src-tauri/icons/icon.png)"
+  if stamp_matches "icons" "$icons_hash" && [ -f "$REPO_ROOT/src-tauri/icons/128x128.png" ]; then
+    echo "==> Skipping icon generation (unchanged; pass --full to force)"
+  else
+    echo "==> Generating icons..."
+    yarn build:icon
+    write_stamp "icons" "$icons_hash"
+  fi
+
+  echo "==> Building web app & native release binary (${ATOMIC_KDE_RESOLVED_MARCH}, lto=${CARGO_PROFILE_RELEASE_LTO})..."
   # Enable system tray support by default (also runtime-configurable via kde.env).
   ENABLE_SYSTEM_TRAY_ICON=true \
     yarn tauri build --no-bundle --config src-tauri/tauri.linux.conf.json

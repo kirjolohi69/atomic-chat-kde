@@ -283,8 +283,9 @@ test('install-kde-portable.sh configures x86-64-v4 and RAM-aware Cargo/Node limi
   assert.match(lowRam.stdout, /^ATOMIC_KDE_RESOLVED_MARCH=x86-64-v4$/m)
   assert.match(lowRam.stdout, /^ATOMIC_KDE_EFFECTIVE_RAM_PROFILE=low$/m)
   assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_OPT_LEVEL=3$/m)
-  assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_LTO=thin$/m)
-  assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4$/m)
+  assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_LTO=off$/m)
+  assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_INCREMENTAL=true$/m)
+  assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8$/m)
   assert.match(lowRam.stdout, /^CARGO_PROFILE_RELEASE_DEBUG=0$/m)
   assert.match(lowRam.stdout, /^CARGO_BUILD_JOBS=4$/m)
   assert.match(lowRam.stdout, /^NODE_OPTIONS=--max-old-space-size=4096$/m)
@@ -298,8 +299,19 @@ test('install-kde-portable.sh configures x86-64-v4 and RAM-aware Cargo/Node limi
   )
   assert.equal(highRam.status, 0, highRam.stderr)
   assert.match(highRam.stdout, /^ATOMIC_KDE_EFFECTIVE_RAM_PROFILE=high$/m)
-  assert.match(highRam.stdout, /^CARGO_PROFILE_RELEASE_LTO=fat$/m)
-  assert.match(highRam.stdout, /^CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1$/m)
+  assert.match(highRam.stdout, /^CARGO_PROFILE_RELEASE_LTO=off$/m)
+  assert.match(highRam.stdout, /^CARGO_PROFILE_RELEASE_INCREMENTAL=true$/m)
+  assert.match(highRam.stdout, /^CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16$/m)
   assert.match(highRam.stdout, /^NODE_OPTIONS=--max-old-space-size=8192$/m)
+
+  const fatLto = spawnSync(
+    installer,
+    ['--print-build-env', '--march=x86-64-v4', '--high-ram', '--lto=fat'],
+    { encoding: 'utf8' }
+  )
+  assert.equal(fatLto.status, 0, fatLto.stderr)
+  assert.match(fatLto.stdout, /^CARGO_PROFILE_RELEASE_LTO=fat$/m)
+  assert.match(fatLto.stdout, /^CARGO_PROFILE_RELEASE_INCREMENTAL=false$/m)
+  assert.match(fatLto.stdout, /^CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1$/m)
 })
 
