@@ -479,8 +479,12 @@ export function applyAtomicAgentTurnEvent(
 }
 
 /**
- * Parse a `GET /api/sessions/{id}` payload into `UIMessage[]` when reopening a
- * saved Atomic Agent thread.
+ * Parse a `GET /api/sessions/{id}` payload into `UIMessage[]` when reopening or
+ * rewinding a saved Atomic Agent thread.
+ *
+ * Atomic Agent persists transcripts in `turns: ConversationTurn[]` (`user`,
+ * `assistant_tool_call`, `tool_result`, `assistant_reply`); we also accept a
+ * legacy `messages` array as fallback.
  */
 export function sessionPayloadToUiMessages(
   payload: Record<string, unknown>
@@ -491,41 +495,205 @@ export function sessionPayloadToUiMessages(
   contextWindow: number | null
 } {
   const session = asRecord(payload.session) ?? payload
-  const rawMessages = Array.isArray(session.messages)
-    ? session.messages
-    : Array.isArray(payload.messages)
-      ? payload.messages
+  const rawTurns = Array.isArray(session.turns)
+    ? session.turns
+    : Array.isArray(payload.turns)
+      ? payload.turns
       : []
 
   const messages: UIMessage[] = []
-  rawMessages.forEach((raw, index) => {
-    const rec = asRecord(raw)
-    if (!rec) return
-    const role = rec.role
-    if (role !== 'user' && role !== 'assistant') return
-    const content =
-      typeof rec.content === 'string'
-        ? rec.content
-        : typeof rec.text === 'string'
-          ? rec.text
-          : ''
-    if (!content.trim()) return
-    const id =
-      typeof rec.id === 'string' && rec.id ? rec.id : `aa-msg-${index}`
-    messages.push({
-      id,
-      role,
-      parts: [{ type: 'text', text: content }],
-      metadata: {
-        createdAt:
-          typeof rec.timestamp === 'number'
-            ? rec.timestamp
-            : typeof rec.createdAt === 'number'
-              ? rec.createdAt
-              : index,
-      },
+
+  if (rawTurns.length > 0) {
+    let currentAssistant: UIMessage | null = null
+    let toolCounter = 0
+
+    const ensureAssistant = (index: number, at?: number): UIMessage => {
+      if (!currentAssistant) {
+        currentAssistant = {
+          id: `aa-turn-asst-${index}`,
+          role: 'assistant',
+          parts: [],
+          metadata: { createdAt: typeof at === 'number' ? at : index },
+        }
+        messages.push(currentAssistant)
+      }
+      return currentAssistant
+    }
+
+    rawTurns.forEach((raw, index) => {
+      const rec = asRecord(raw)
+      if (!rec) return
+      const kind = rec.kind
+      const at = typeof rec.at === 'number' ? rec.at : index
+
+      if (kind === 'user') {
+        // Mid-turn steered notes fold into the active macro-turn rather than
+        // starting a new user message (keeps Rewind `priorQuestions` aligned).
+        if (rec.steered === true) return
+        const text = typeof rec.text === 'string' ? rec.text : ''
+        if (!text.trim()) return
+        currentAssistant = null
+        messages.push({
+          id: `aa-turn-user-${index}`,
+          role: 'user',
+          parts: [{ type: 'text', text }],
+          metadata: { createdAt: at },
+        })
+        return
+      }
+
+      if (kind === 'assistant_tool_call') {
+        const asst = ensureAssistant(index, at)
+        const reasoning =
+          typeof rec.reasoning === 'string' ? rec.reasoning.trim() : ''
+        if (reasoning) {
+          asst.parts.push({ type: 'reasoning', text: reasoning })
+        }
+        const toolName = typeof rec.tool === 'string' ? rec.tool : 'tool'
+        const doneLine =
+          typeof rec.done_line === 'string' && rec.done_line.trim()
+            ? rec.done_line.trim()
+            : undefined
+        const input: Record<string, unknown> = {}
+        if (doneLine) input.description = doneLine
+        if (rec.args && typeof rec.args === 'object' && !Array.isArray(rec.args)) {
+          input.args = rec.args
+        }
+        const callId = `turn-call-${toolCounter++}`
+        asst.parts.push({
+          type: 'dynamic-tool',
+          toolName,
+          toolCallId: callId,
+          state: 'input-available',
+          input,
+        })
+        return
+      }
+
+      if (kind === 'tool_result') {
+        const asst = ensureAssistant(index, at)
+        const toolName = typeof rec.tool === 'string' ? rec.tool : 'tool'
+        const status = typeof rec.status === 'string' ? rec.status : 'ok'
+        const summary = typeof rec.summary === 'string' ? rec.summary : ''
+        const failed = status !== 'ok'
+
+        let matchedIdx = -1
+        for (let i = asst.parts.length - 1; i >= 0; i--) {
+          const part = asst.parts[i]
+          if (
+            part.type === 'dynamic-tool' &&
+            part.toolName === toolName &&
+            part.state === 'input-available'
+          ) {
+            matchedIdx = i
+            break
+          }
+        }
+
+        if (matchedIdx >= 0) {
+          const existing = asst.parts[matchedIdx]
+          if (existing.type === 'dynamic-tool') {
+            asst.parts[matchedIdx] = failed
+              ? {
+                  type: 'dynamic-tool',
+                  toolName: existing.toolName,
+                  toolCallId: existing.toolCallId,
+                  state: 'output-error',
+                  input: existing.input,
+                  errorText: summary || `Tool ${status}`,
+                }
+              : {
+                  type: 'dynamic-tool',
+                  toolName: existing.toolName,
+                  toolCallId: existing.toolCallId,
+                  state: 'output-available',
+                  input: existing.input,
+                  output: summary || 'Done',
+                }
+          }
+        } else {
+          const callId = `turn-call-${toolCounter++}`
+          asst.parts.push(
+            failed
+              ? {
+                  type: 'dynamic-tool',
+                  toolName,
+                  toolCallId: callId,
+                  state: 'output-error',
+                  input: {},
+                  errorText: summary || `Tool ${status}`,
+                }
+              : {
+                  type: 'dynamic-tool',
+                  toolName,
+                  toolCallId: callId,
+                  state: 'output-available',
+                  input: {},
+                  output: summary || 'Done',
+                }
+          )
+        }
+        return
+      }
+
+      if (kind === 'assistant_reply') {
+        const reasoning =
+          typeof rec.reasoning === 'string' ? rec.reasoning.trim() : ''
+        const text = typeof rec.text === 'string' ? rec.text : ''
+        if (!reasoning && !text.trim()) return
+        const asst = ensureAssistant(index, at)
+        if (reasoning) {
+          asst.parts.push({ type: 'reasoning', text: reasoning })
+        }
+        if (text.trim()) {
+          const last = asst.parts.at(-1)
+          if (last && last.type === 'text') {
+            asst.parts[asst.parts.length - 1] = {
+              ...last,
+              text: `${last.text}\n\n${text}`,
+            }
+          } else {
+            asst.parts.push({ type: 'text', text })
+          }
+        }
+      }
     })
-  })
+  } else {
+    const rawMessages = Array.isArray(session.messages)
+      ? session.messages
+      : Array.isArray(payload.messages)
+        ? payload.messages
+        : []
+
+    rawMessages.forEach((raw, index) => {
+      const rec = asRecord(raw)
+      if (!rec) return
+      const role = rec.role
+      if (role !== 'user' && role !== 'assistant') return
+      const content =
+        typeof rec.content === 'string'
+          ? rec.content
+          : typeof rec.text === 'string'
+            ? rec.text
+            : ''
+      if (!content.trim()) return
+      const id =
+        typeof rec.id === 'string' && rec.id ? rec.id : `aa-msg-${index}`
+      messages.push({
+        id,
+        role,
+        parts: [{ type: 'text', text: content }],
+        metadata: {
+          createdAt:
+            typeof rec.timestamp === 'number'
+              ? rec.timestamp
+              : typeof rec.createdAt === 'number'
+                ? rec.createdAt
+                : index,
+        },
+      })
+    })
+  }
 
   const planObj = asRecord(session.plan)
   const rawPlanItems = Array.isArray(planObj?.items) ? planObj.items : []

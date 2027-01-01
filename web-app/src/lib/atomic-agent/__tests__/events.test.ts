@@ -227,4 +227,64 @@ describe('atomic-agent events & config helpers', () => {
     expect(unknownUsage.contextTokens).toBeNull()
     expect(unknownUsage.contextWindow).toBe(131072)
   })
+
+  it('hydrates Atomic Agent SessionState.turns with tool calls, results, reasoning, and replies', () => {
+    const hydrated = sessionPayloadToUiMessages({
+      id: 'sess-turns-1',
+      turns: [
+        { kind: 'user', text: 'Run tests in platinum-md-next', at: 1000 },
+        {
+          kind: 'assistant_tool_call',
+          tool: 'os.shell.run',
+          args: { command: 'npm test' },
+          done_line: 'Ran npm test',
+          reasoning: 'Checking test suite status first.',
+          at: 1001,
+        },
+        {
+          kind: 'tool_result',
+          tool: 'os.shell.run',
+          status: 'ok',
+          summary: '120 tests passed',
+          at: 1002,
+        },
+        { kind: 'user', text: 'also check git status', steered: true, at: 1003 },
+        {
+          kind: 'assistant_reply',
+          text: 'All 120 tests passed.',
+          reasoning: 'Ready to summarize.',
+          at: 1004,
+        },
+      ],
+      contextUsage: {
+        tokens: 51200,
+        contextWindow: 131072,
+      },
+    })
+
+    expect(hydrated.messages).toHaveLength(2)
+    expect(hydrated.messages[0]).toMatchObject({
+      role: 'user',
+      parts: [{ type: 'text', text: 'Run tests in platinum-md-next' }],
+    })
+    expect(hydrated.messages[1].role).toBe('assistant')
+    expect(hydrated.messages[1].parts).toEqual([
+      { type: 'reasoning', text: 'Checking test suite status first.' },
+      {
+        type: 'dynamic-tool',
+        toolName: 'os.shell.run',
+        toolCallId: 'turn-call-0',
+        state: 'output-available',
+        input: {
+          description: 'Ran npm test',
+          args: { command: 'npm test' },
+        },
+        output: '120 tests passed',
+      },
+      { type: 'reasoning', text: 'Ready to summarize.' },
+      { type: 'text', text: 'All 120 tests passed.' },
+    ])
+    expect(hydrated.contextTokens).toBe(51200)
+    expect(hydrated.contextWindow).toBe(131072)
+  })
 })

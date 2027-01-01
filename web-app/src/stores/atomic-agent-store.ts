@@ -361,7 +361,9 @@ export async function connectAtomicAgentThread(threadId: string): Promise<void> 
                 liveWindow ?? contextWindow ?? prev.context.contextWindow,
             },
           }))
-          hydrated = true
+          if (messages.length > 0) {
+            hydrated = true
+          }
         }
       } catch {
         // Fall back to Atomic Chat's persisted thread messages below.
