@@ -303,13 +303,29 @@ export function applyAtomicAgentTurnEvent(
     }
 
     case 'turn_phase': {
-      const label =
-        typeof data?.label === 'string'
-          ? data.label
-          : typeof data?.phase === 'string'
-            ? data.phase
-            : undefined
-      if (label) status = label
+      const explicitLabel =
+        typeof data?.label === 'string' && data.label.trim()
+          ? data.label.trim()
+          : undefined
+      if (explicitLabel) {
+        status = explicitLabel
+      } else if (typeof data?.phase === 'string' && data.phase.trim()) {
+        const rawPhase = data.phase.trim()
+        const phaseLabels: Record<string, string> = {
+          processing_prompt: 'Processing prompt…',
+          thinking: 'Thinking…',
+          planning: 'Planning…',
+          running_tools: 'Running tools…',
+          executing_tools: 'Running tools…',
+          generating_reply: 'Writing reply…',
+          responding: 'Writing reply…',
+          compacting: 'Compacting context…',
+          awaiting_approval: 'Waiting for approval…',
+        }
+        status =
+          phaseLabels[rawPhase] ??
+          `${rawPhase.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}…`
+      }
       break
     }
 

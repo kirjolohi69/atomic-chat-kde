@@ -184,14 +184,21 @@ export function ArtifactPanel() {
   // Overlay (below) keeps mousemove/up firing while the iframe swallows pointer events.
   useEffect(() => {
     if (!dragging) return
-    const onMove = (e: MouseEvent) =>
-      setWidth(clampPanelWidth(window.innerWidth - e.clientX))
     const onUp = () => setDragging(false)
+    const onMove = (e: MouseEvent) => {
+      if ((e.buttons & 1) === 0) {
+        onUp()
+        return
+      }
+      setWidth(clampPanelWidth(window.innerWidth - e.clientX))
+    }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', onUp)
     return () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', onUp)
     }
   }, [dragging])
 

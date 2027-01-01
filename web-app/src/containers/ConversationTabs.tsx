@@ -155,6 +155,16 @@ export function ConversationTabs({
     origin.current = { x: event.clientX, y: event.clientY, dragging: false }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
+  const cancelDrag = (event?: PointerEvent<HTMLButtonElement>) => {
+    origin.current = null
+    setDrop(undefined)
+    if (
+      event &&
+      event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
   const dragMove = (event: PointerEvent<HTMLButtonElement>) => {
     const start = origin.current
     if (
@@ -163,6 +173,10 @@ export function ConversationTabs({
       !event.currentTarget.hasPointerCapture(event.pointerId)
     )
       return
+    if ((event.buttons & 1) === 0) {
+      cancelDrag(event)
+      return
+    }
     if (
       !start.dragging &&
       Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5
@@ -172,8 +186,9 @@ export function ConversationTabs({
     setDrop(destination(strip.current, event, splitTarget()))
   }
   const finish = (id: string, event: PointerEvent<HTMLButtonElement>) => {
-    setDrop(undefined)
-    if (!origin.current?.dragging || !strip.current) return
+    const wasDragging = Boolean(origin.current?.dragging)
+    cancelDrag(event)
+    if (!wasDragging || !strip.current) return
     const target = destination(strip.current, event, splitTarget())
     if (!target) return
     if ('side' in target) openInSplit(id, target.side)
@@ -246,10 +261,8 @@ export function ConversationTabs({
                           onPointerDown={dragStart}
                           onPointerMove={dragMove}
                           onPointerUp={(event) => finish(id, event)}
-                          onPointerCancel={() => {
-                            origin.current = null
-                            setDrop(undefined)
-                          }}
+                          onPointerCancel={(event) => cancelDrag(event)}
+                          onLostPointerCapture={() => cancelDrag()}
                           aria-keyshortcuts="Shift+F10"
                           onKeyDown={(event) => {
                             if (event.key === 'Escape') {

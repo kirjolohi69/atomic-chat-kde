@@ -225,6 +225,7 @@ function AgentThread({ id, thread }: { id: string; thread?: Thread }) {
         threadView
         threadId={id}
         piAgent
+        filesEnabled={daemonStatus?.target !== 'remote_vm'}
         workspace={workspace ?? { externalRoots: [] }}
         recovery={
           (workspace?.primaryRoot || folderUnavailable) && (

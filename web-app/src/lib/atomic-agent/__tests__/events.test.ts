@@ -166,6 +166,12 @@ describe('atomic-agent events & config helpers', () => {
     expect(draft.didTouchFiles).toBe(true)
 
     draft = applyAtomicAgentTurnEvent(draft, {
+      event: 'turn_phase',
+      data: { phase: 'processing_prompt' },
+    })
+    expect(draft.status).toBe('Processing prompt…')
+
+    draft = applyAtomicAgentTurnEvent(draft, {
       event: 'chunk',
       data: { choices: [{ delta: { content: 'Done!' } }] },
     })

@@ -833,37 +833,59 @@ export function AtomicAgentEnvironmentDialog({
               >
                 {capabilities.github && (
                   <div className="mt-2.5 space-y-1 border-t border-border/70 pt-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-foreground">
-                        Scoped GITHUB_TOKEN (optional)
-                      </label>
-                      {hasGithubToken && !clearGithubToken && (
-                        <button
-                          type="button"
-                          className="cursor-pointer text-[11px] text-destructive hover:underline"
-                          onClick={() => {
-                            setClearGithubToken(true)
-                            setGithubToken('')
+                    {target === 'remote_vm' ? (
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        Atomic Agent restricts{' '}
+                        <code className="rounded bg-muted px-1">/api/secrets</code>{' '}
+                        to localhost, so for a Remote VM add{' '}
+                        <code className="rounded bg-muted px-1">
+                          GITHUB_TOKEN=github_pat_...
+                        </code>{' '}
+                        directly to{' '}
+                        <code className="rounded bg-muted px-1">
+                          /etc/atomic-agent/env
+                        </code>{' '}
+                        on the VM and run{' '}
+                        <code className="rounded bg-muted px-1">
+                          sudo systemctl restart atomic-agent
+                        </code>
+                        .
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] font-medium text-foreground">
+                            Scoped GITHUB_TOKEN (optional)
+                          </label>
+                          {hasGithubToken && !clearGithubToken && (
+                            <button
+                              type="button"
+                              className="cursor-pointer text-[11px] text-destructive hover:underline"
+                              onClick={() => {
+                                setClearGithubToken(true)
+                                setGithubToken('')
+                              }}
+                            >
+                              Clear saved token
+                            </button>
+                          )}
+                        </div>
+                        <Input
+                          type="password"
+                          value={githubToken}
+                          onChange={(e) => {
+                            setGithubToken(e.target.value)
+                            setClearGithubToken(false)
                           }}
-                        >
-                          Clear saved token
-                        </button>
-                      )}
-                    </div>
-                    <Input
-                      type="password"
-                      value={githubToken}
-                      onChange={(e) => {
-                        setGithubToken(e.target.value)
-                        setClearGithubToken(false)
-                      }}
-                      placeholder={
-                        hasGithubToken && !clearGithubToken
-                          ? 'Saved (leave blank to keep)'
-                          : 'github_pat_... (fine-grained token)'
-                      }
-                      className="h-8 text-xs"
-                    />
+                          placeholder={
+                            hasGithubToken && !clearGithubToken
+                              ? 'Saved (leave blank to keep)'
+                              : 'github_pat_... (fine-grained token)'
+                          }
+                          className="h-8 text-xs"
+                        />
+                      </>
+                    )}
                   </div>
                 )}
               </CapabilityToggleRow>

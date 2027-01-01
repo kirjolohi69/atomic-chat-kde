@@ -254,7 +254,40 @@ pub fn get_app_configurations<R: Runtime>(app_handle: tauri::AppHandle<R>) -> Ap
         return app_default_configuration;
     }
 
-    read_existing_configuration(&configuration_file, &default_data_folder)
+    let mut config = read_existing_configuration(&configuration_file, &default_data_folder);
+    if isolated_profile_root().is_some()
+        && relocate_portable_data_folder(&mut config, &default_data_folder)
+    {
+        if let Ok(serialized) = serde_json::to_string(&config) {
+            let _ = fs::write(&configuration_file, serialized);
+        }
+    }
+    config
+}
+
+// If a self-contained portable install is moved to another folder, `settings.json`
+// may still hold the previous absolute `data_folder` path. Relocate it back to
+// this portable profile's `data/` directory when the old path no longer exists
+// and the local `data/` directory is present.
+fn relocate_portable_data_folder(
+    config: &mut AppConfiguration,
+    default_data_folder: &str,
+) -> bool {
+    if config.data_folder == default_data_folder {
+        return false;
+    }
+    let saved = Path::new(&config.data_folder);
+    let local_default = Path::new(default_data_folder);
+    if !saved.exists() && local_default.exists() {
+        log::info!(
+            "Portable profile relocated: updating data_folder from {} to {}",
+            config.data_folder,
+            default_data_folder
+        );
+        config.data_folder = default_data_folder.to_owned();
+        return true;
+    }
+    false
 }
 
 // A packaged launcher can have a read-only working directory. Recover into
@@ -790,5 +823,35 @@ mod tests {
             );
         }
         assert!(!root.path().join("b").exists());
+    }
+
+    #[test]
+    fn portable_data_folder_auto_relocates_when_moved_and_preserves_existing_custom_paths() {
+        let root = tempdir().unwrap();
+        let new_data = root.path().join("new-location").join("profile").join("data");
+        fs::create_dir_all(&new_data).unwrap();
+        let old_missing = root.path().join("old-location").join("profile").join("data");
+        let custom_existing = root.path().join("custom-data");
+        fs::create_dir_all(&custom_existing).unwrap();
+
+        let mut moved_cfg = AppConfiguration {
+            data_folder: old_missing.to_string_lossy().into_owned(),
+            ..AppConfiguration::default()
+        };
+        assert!(relocate_portable_data_folder(
+            &mut moved_cfg,
+            new_data.to_str().unwrap()
+        ));
+        assert_eq!(moved_cfg.data_folder, new_data.to_string_lossy());
+
+        let mut custom_cfg = AppConfiguration {
+            data_folder: custom_existing.to_string_lossy().into_owned(),
+            ..AppConfiguration::default()
+        };
+        assert!(!relocate_portable_data_folder(
+            &mut custom_cfg,
+            new_data.to_str().unwrap()
+        ));
+        assert_eq!(custom_cfg.data_folder, custom_existing.to_string_lossy());
     }
 }
