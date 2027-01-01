@@ -19,6 +19,7 @@ import {
   fetchOllamaLiveContextLength,
   isOllamaProvider,
 } from '@/lib/ollama-metadata'
+import { modelReasoningEffort } from '@/lib/reasoning-effort'
 import { resolveAssistantForThread } from '@/lib/samplingParams'
 import {
   applyAtomicAgentTurnEvent,
@@ -555,14 +556,27 @@ export async function sendAtomicAgentMessage(
   }
 
   const general = useGeneralSetting.getState()
-  const syncReasoningEffort: 'none' | 'low' | 'medium' | 'high' | undefined =
-    general.disableReasoning
-      ? 'none'
-      : general.reasoningBudget === 'low' ||
-          general.reasoningBudget === 'medium' ||
-          general.reasoningBudget === 'high'
-        ? general.reasoningBudget
-        : undefined
+  const resolvedReasoning = modelReasoningEffort(
+    provider.provider,
+    selectedModel,
+    general.disableReasoning,
+    general.reasoningBudget
+  )
+  const syncReasoningEffort:
+    | 'none'
+    | 'low'
+    | 'medium'
+    | 'high'
+    | 'xhigh'
+    | 'max'
+    | undefined =
+    resolvedReasoning.levels.length === 0
+      ? undefined
+      : !resolvedReasoning.enabled || !resolvedReasoning.shownLevel
+        ? resolvedReasoning.canDisable
+          ? 'none'
+          : undefined
+        : resolvedReasoning.shownLevel
 
   const liveContextWindow = await resolveLiveAgentContextWindow(
     provider,
@@ -663,12 +677,14 @@ export async function sendAtomicAgentMessage(
     const projectInstructions = renderInstructions(assistant?.instructions)
     const projectName = thread?.metadata?.project?.name
 
-    const reasoningEffort =
+    const reasoningEffort: 'low' | 'medium' | 'high' | undefined =
       syncReasoningEffort === 'low' ||
       syncReasoningEffort === 'medium' ||
       syncReasoningEffort === 'high'
         ? syncReasoningEffort
-        : undefined
+        : syncReasoningEffort === 'xhigh' || syncReasoningEffort === 'max'
+          ? 'high'
+          : undefined
 
     updateThread(threadId, (prev) => ({
       ...prev,

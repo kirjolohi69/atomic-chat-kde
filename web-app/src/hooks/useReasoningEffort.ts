@@ -1,7 +1,15 @@
+import { useEffect } from 'react'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { useModelProvider } from '@/hooks/useModelProvider'
 import { useTranslation } from '@/i18n/react-i18next-compat'
+import {
+  buildOllamaAuthHeaders,
+  fetchOllamaModelShow,
+  isOllamaProvider,
+} from '@/lib/ollama-metadata'
 import { modelReasoningEffort } from '@/lib/reasoning-effort'
+
+const probedOllamaReasoningKeys = new Set<string>()
 
 /**
  * The reasoning effort as the composer shows it: the scale the selected model
@@ -16,6 +24,72 @@ export const useReasoningEffort = () => {
   const reasoningBudget = useGeneralSetting((state) => state.reasoningBudget)
   const selectedModel = useModelProvider((state) => state.selectedModel)
   const selectedProvider = useModelProvider((state) => state.selectedProvider)
+
+  // Lazily hydrate per-model reasoning levels from Ollama's `/api/show` for
+  // already-saved Ollama models that predate dynamic thinking discovery.
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !('__TAURI_INTERNALS__' in window) ||
+      !isOllamaProvider(selectedProvider) ||
+      !selectedModel?.id ||
+      selectedModel.reasoning !== undefined
+    ) {
+      return
+    }
+    const storeState = useModelProvider.getState?.()
+    const provider = storeState?.getProviderByName?.(selectedProvider)
+    if (!provider?.base_url) return
+
+    const probeKey = `${provider.base_url}::${selectedModel.id}`
+    if (probedOllamaReasoningKeys.has(probeKey)) return
+    probedOllamaReasoningKeys.add(probeKey)
+
+    let cancelled = false
+    const modelId = selectedModel.id
+    void fetchOllamaModelShow(
+      provider.base_url,
+      modelId,
+      buildOllamaAuthHeaders(provider)
+    )
+      .then((show) => {
+        if (cancelled) return
+        if (!show?.reasoning) {
+          probedOllamaReasoningKeys.delete(probeKey)
+          return
+        }
+        const latestState = useModelProvider.getState?.()
+        const currentProvider = latestState?.getProviderByName?.(selectedProvider)
+        if (!currentProvider || !latestState?.updateProvider) return
+        let changed = false
+        const nextModels = currentProvider.models.map((m) => {
+          if (m.id !== modelId) return m
+          changed = true
+          const existingCaps = m.capabilities ?? []
+          const nextCaps =
+            show.reasoning?.supportsThinking &&
+            !m._userConfiguredCapabilities &&
+            !existingCaps.includes('reasoning')
+              ? [...existingCaps, 'reasoning']
+              : m.capabilities
+          return {
+            ...m,
+            reasoning: show.reasoning,
+            ...(nextCaps !== m.capabilities ? { capabilities: nextCaps } : {}),
+          }
+        })
+        if (changed) {
+          latestState.updateProvider(selectedProvider, { models: nextModels })
+        }
+      })
+      .catch(() => {
+        probedOllamaReasoningKeys.delete(probeKey)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedProvider, selectedModel?.id, selectedModel?.reasoning])
 
   const { enabled, canDisable, levels, level, shownLevel } =
     modelReasoningEffort(

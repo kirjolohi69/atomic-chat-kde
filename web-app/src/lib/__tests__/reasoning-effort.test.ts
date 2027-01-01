@@ -461,3 +461,36 @@ describe('per-model cloud reasoning', () => {
     )
   })
 })
+
+describe('Ollama per-model reasoning controls', () => {
+  const QWEN4: ReasoningControls = {
+    supportsThinking: true,
+    canDisable: true,
+    effortKwarg: 'reasoning_effort',
+    effortValues: ['low', 'high', 'xhigh'],
+    offValue: 'none',
+  }
+
+  it('exposes only the effort levels the Ollama model supports', () => {
+    expect(reasoningLevelsForModel('ollama', QWEN4)).toEqual([
+      'low',
+      'high',
+      'xhigh',
+    ])
+    expect(canDisableReasoning('ollama', QWEN4)).toBe(true)
+    expect(reasoningLevelsForModel('ollama', NON_THINKING)).toEqual([])
+    expect(canDisableReasoning('ollama', NON_THINKING)).toBe(false)
+  })
+
+  it('sends top-level reasoning_effort for Ollama models', () => {
+    expect(buildReasoningRequestFields('xhigh', 'ollama', QWEN4)).toEqual({
+      reasoning_effort: 'xhigh',
+    })
+    expect(buildReasoningRequestFields('max', 'ollama', QWEN4)).toEqual({
+      reasoning_effort: 'xhigh',
+    })
+    expect(buildReasoningRequestFields('medium', 'ollama', QWEN4)).toEqual({
+      reasoning_effort: 'low',
+    })
+  })
+})

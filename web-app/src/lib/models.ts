@@ -75,10 +75,25 @@ function sameCapabilities(
   return left.every((cap, index) => cap === right[index])
 }
 
+function sameReasoningControls(
+  left: Model['reasoning'],
+  right: Model['reasoning']
+): boolean {
+  if (!left && !right) return true
+  if (!left || !right) return false
+  return (
+    left.supportsThinking === right.supportsThinking &&
+    left.canDisable === right.canDisable &&
+    left.effortKwarg === right.effortKwarg &&
+    left.offValue === right.offValue &&
+    sameCapabilities(left.effortValues, right.effortValues)
+  )
+}
+
 // Listing metadata can change while the id stays the same. Keep user edits.
 export function modelFromListing(
   provider: string,
-  { id, contextLength, capabilities }: DiscoveredModel,
+  { id, contextLength, capabilities, reasoning }: DiscoveredModel,
   existing?: Model
 ): Model {
   if (existing) {
@@ -93,12 +108,17 @@ export function modelFromListing(
       !sameCapabilities(existing.capabilities, capabilities)
         ? capabilities
         : undefined
+    const nextReasoning =
+      reasoning !== undefined && !sameReasoningControls(existing.reasoning, reasoning)
+        ? reasoning
+        : undefined
 
-    if (!nextContextLength && !nextCapabilities) return existing
+    if (!nextContextLength && !nextCapabilities && !nextReasoning) return existing
     return {
       ...existing,
       ...(nextContextLength ? { contextLength: nextContextLength } : {}),
       ...(nextCapabilities ? { capabilities: nextCapabilities } : {}),
+      ...(nextReasoning ? { reasoning: nextReasoning } : {}),
     }
   }
   return {
@@ -111,6 +131,7 @@ export function modelFromListing(
         : getModelCapabilities(provider, id),
     version: '1.0',
     ...(contextLength && { contextLength }),
+    ...(reasoning !== undefined && { reasoning }),
   }
 }
 

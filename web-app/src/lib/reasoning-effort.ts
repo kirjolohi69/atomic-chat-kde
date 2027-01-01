@@ -320,6 +320,7 @@ export const canDisableReasoning = (
 ): boolean => {
   const controls = withCloudModelControls(provider, modelControls)
   if (canStopWithSampler(provider, controls)) return true
+  if (controls?.supportsThinking === false) return false
   if (controls?.canDisable !== undefined) return controls.canDisable
   if (controls?.offValue) return true
   // These APIs expose a real zero/disabled state. Other cloud APIs only
@@ -431,9 +432,12 @@ export const buildReasoningRequestFields = (
   if (usesNativeEffort(controls)) {
     const value = modelEffortValue(level, controls.effortValues)
     if (!value) return {}
-    // mlx-vlm and native reasoning APIs read a top-level
+    // mlx-vlm, Ollama, and native reasoning APIs read a top-level
     // `reasoning_effort`; llama.cpp only forwards template kwargs.
-    return provider === 'mlx' || provider === 'chatgpt' || provider === 'openai'
+    return provider === 'mlx' ||
+      provider === 'chatgpt' ||
+      provider === 'openai' ||
+      provider === 'ollama'
       ? { reasoning_effort: value }
       : { chat_template_kwargs: { reasoning_effort: value } }
   }
@@ -609,6 +613,11 @@ export function disabledReasoningRequestFields(
       // Moonshot (Kimi) accepts only high|low|medium|max|xhigh; rejects
       // `minimal`. `low` is the closest analogue to "skip thinking".
       reasoningOverride.reasoning_effort = 'low'
+      break
+    case 'ollama':
+      // Ollama's OpenAI-compatible endpoint maps `reasoning_effort: "none"` to
+      // `think: false` and ignores `chat_template_kwargs`.
+      reasoningOverride.reasoning_effort = reasoningControls?.offValue ?? 'none'
       break
     default:
       // Unknown / user-added custom providers: do NOT inject

@@ -376,4 +376,68 @@ describe('atomic-agent events & config helpers', () => {
         ?.atomicTurnText
     ).toBe(rawUserTurn)
   })
+
+  it('forwards xhigh/max effort and respects explicit supportsThinking: false in buildSyncProviderPayload', () => {
+    const ollamaProvider = {
+      provider: 'ollama',
+      base_url: 'http://localhost:11434/v1',
+    } as ModelProvider
+
+    const qwen4 = {
+      id: 'qwen4:35b-a3b-q4_K_M',
+      capabilities: ['completion', 'vision', 'tools', 'reasoning'],
+      reasoning: {
+        supportsThinking: true,
+        canDisable: true,
+        effortKwarg: 'reasoning_effort',
+        effortValues: ['low', 'high', 'xhigh'],
+        offValue: 'none',
+      },
+    } as Model
+    expect(
+      buildSyncProviderPayload(ollamaProvider, qwen4, 262144, 'xhigh')
+        .reasoningEffort
+    ).toBe('xhigh')
+
+    const nonThinking = {
+      id: 'qwen4-instruct-no-think',
+      capabilities: ['completion'],
+      reasoning: { supportsThinking: false },
+    } as Model
+    expect(
+      buildSyncProviderPayload(ollamaProvider, nonThinking, 65536, 'high')
+        .reasoningEffort
+    ).toBeUndefined()
+  })
+
+  it('does not backfill previous turn reasoning when the latest server turn ended on a user message', () => {
+    const liveFailedAssistant = createEmptyAssistantMessage('asst-2')
+    const refreshedMessages = [
+      {
+        id: 'u1',
+        role: 'user' as const,
+        parts: [{ type: 'text' as const, text: 'First question' }],
+      },
+      {
+        id: 'a1',
+        role: 'assistant' as const,
+        parts: [
+          { type: 'reasoning' as const, text: 'Turn 1 chain of thought' },
+          { type: 'text' as const, text: 'First answer' },
+        ],
+      },
+      {
+        id: 'u2',
+        role: 'user' as const,
+        parts: [{ type: 'text' as const, text: 'Second question that aborted' }],
+      },
+    ]
+
+    const result = backfillAssistantReasoningFromSession(
+      liveFailedAssistant,
+      refreshedMessages
+    )
+    expect(result).toBe(liveFailedAssistant)
+    expect(result.parts).toEqual([])
+  })
 })

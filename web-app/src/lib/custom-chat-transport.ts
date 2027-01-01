@@ -1945,7 +1945,8 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
           effectiveProviderName === 'llamacpp-upstream' ||
           effectiveProviderName === 'atomic-prism' ||
           effectiveProviderName === 'mlx' ||
-          (effectiveProviderName === 'chatgpt' &&
+          ((effectiveProviderName === 'chatgpt' ||
+            effectiveProviderName === 'ollama') &&
             reasoningControls?.supportsThinking)
         ) {
           Object.assign(
@@ -1967,7 +1968,10 @@ export class CustomChatTransport implements ChatTransport<UIMessage> {
               effectiveProviderName
             )
           )
-        } else if (usesTemplateReasoningKwargs(effectiveProviderName)) {
+        } else if (
+          usesTemplateReasoningKwargs(effectiveProviderName) &&
+          resolvedReasoningLevels.length > 0
+        ) {
           // Self-hosted and user-added OpenAI-compatible providers (ATO-527).
           // The "off" path above has always sent these `enable_thinking:
           // false`, and reasoning ships off by default — so a remote llama.cpp

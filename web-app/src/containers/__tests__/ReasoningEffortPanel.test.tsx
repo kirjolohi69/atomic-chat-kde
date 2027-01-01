@@ -412,4 +412,41 @@ describe('ReasoningEffortPanel', () => {
       .closest('span[class*="touch-none"]') as HTMLElement
     await waitFor(() => expect(reopened).toHaveClass(GLIDE_CLASS))
   })
+
+  it('shows only the stops supported by an Ollama model such as Qwen4 (Off, Low, High, Extra High)', () => {
+    selectedProvider.current = 'ollama'
+    selectedModel.current = {
+      id: 'qwen4:35b-a3b-q4_K_M',
+      reasoning: {
+        supportsThinking: true,
+        canDisable: true,
+        effortKwarg: 'reasoning_effort',
+        effortValues: ['low', 'high', 'xhigh'],
+        offValue: 'none',
+      },
+    }
+    useGeneralSetting.setState({
+      disableReasoning: false,
+      reasoningBudget: 'high',
+    })
+
+    render(<ReasoningEffortPanel />)
+
+    const slider = screen.getByRole('slider')
+    // 4 stops total: Off (0), Low (1), High (2), Extra High (3).
+    expect(slider).toHaveAttribute('aria-valuemax', '3')
+    expect(slider).toHaveAttribute('aria-valuenow', '2')
+    expect(shownLevel()).toHaveTextContent('common:reasoningEffort.high')
+
+    // Stepping up lands on Extra High (no Max stop).
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    expect(useGeneralSetting.getState().reasoningBudget).toBe('xhigh')
+    expect(shownLevel()).toHaveTextContent('common:reasoningEffort.xhigh')
+
+    // Stepping down twice skips Medium and lands directly on Low.
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    expect(useGeneralSetting.getState().reasoningBudget).toBe('low')
+    expect(shownLevel()).toHaveTextContent('common:reasoningEffort.low')
+  })
 })

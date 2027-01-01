@@ -153,7 +153,7 @@ export function buildSyncProviderPayload(
   provider: ModelProvider,
   model: Model,
   liveContextWindow?: number,
-  reasoningEffort?: 'none' | 'low' | 'medium' | 'high'
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 ): AtomicAgentSyncProviderRequest {
   const customHeaders: Record<string, string> = {}
   for (const header of provider.custom_header ?? []) {
@@ -163,7 +163,9 @@ export function buildSyncProviderPayload(
   }
   const caps = model.capabilities ?? []
   const supportsReasoning =
-    caps.includes('reasoning') || KNOWN_REASONING_MODEL_RE.test(model.id)
+    model.reasoning?.supportsThinking !== undefined
+      ? model.reasoning.supportsThinking
+      : caps.includes('reasoning') || KNOWN_REASONING_MODEL_RE.test(model.id)
   const ctxSetting = Number(model.settings?.ctx_len?.controller_props?.value)
   const contextWindow =
     typeof liveContextWindow === 'number' &&
@@ -545,12 +547,12 @@ export function backfillAssistantReasoningFromSession(
   )
   if (hasLiveReasoning) return liveAssistant
 
-  const latestServerAssistant = [...refreshedMessages]
-    .reverse()
-    .find((m) => m.role === 'assistant')
-  if (!latestServerAssistant) return liveAssistant
+  const latestServerMessage = refreshedMessages.at(-1)
+  if (!latestServerMessage || latestServerMessage.role !== 'assistant') {
+    return liveAssistant
+  }
 
-  const serverReasoningParts = latestServerAssistant.parts
+  const serverReasoningParts = latestServerMessage.parts
     .filter((part) => part.type === 'reasoning' && Boolean(part.text?.trim()))
     .map((part) =>
       part.type === 'reasoning' ? { ...part, state: 'done' as const } : part

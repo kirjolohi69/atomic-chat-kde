@@ -403,6 +403,8 @@ fn normalize_reasoning_effort(raw: Option<&str>) -> Option<&'static str> {
         "low" => Some("low"),
         "medium" => Some("medium"),
         "high" => Some("high"),
+        "xhigh" => Some("xhigh"),
+        "max" => Some("max"),
         _ => None,
     }
 }
@@ -1390,12 +1392,30 @@ fn stage_image_attachments(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn resolve_openai_chat_completions_url(base: &str) -> String {
+    let trimmed = base.trim().trim_end_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.ends_with("/chat/completions") {
+        trimmed.to_string()
+    } else if lower.ends_with("/v1")
+        || lower.contains("/v1/")
+        || lower.ends_with("/openai")
+        || lower.contains("/v1beta")
+    {
+        format!("{trimmed}/chat/completions")
+    } else {
+        format!("{trimmed}/v1/chat/completions")
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn describe_remote_image_attachments(
     provider: &TurnVisionProvider,
     attachments: &[TurnImageAttachment],
     user_message: &str,
 ) -> Result<String, String> {
     const MAX_IMAGES: usize = 4;
+    const VISION_MAX_TOKENS: u32 = 4096;
     let base = provider.base_url.trim().trim_end_matches('/');
     if base.is_empty() || provider.model.trim().is_empty() {
         return Err("No vision-capable provider URL or model configured for image inspection.".into());
@@ -1403,16 +1423,9 @@ async fn describe_remote_image_attachments(
 
     let is_anthropic = provider.provider_id.eq_ignore_ascii_case("anthropic")
         || base.to_ascii_lowercase().contains("anthropic.com");
-
-    let prompt = format!(
-        "The user attached {} image(s) to their message: {:?}.\n\
-Transcribe and describe every attached image accurately and verbatim so a coding agent working in another environment can see everything in it:\n\
-- Transcribe all visible text, headings, code, commands, file paths, PR/issue numbers, error messages, URLs, buttons, and labels faithfully.\n\
-- Briefly describe the UI/layout context (which app/window/screen it is).\n\
-- Never guess or invent anything not clearly visible in the image.",
-        attachments.len().min(MAX_IMAGES),
-        user_message.trim()
-    );
+    let is_local_or_ollama =
+        is_local_url(base) || provider.provider_id.eq_ignore_ascii_case("ollama");
+    let total_images = attachments.len().min(MAX_IMAGES);
 
     let client = http_client(Some(180));
     let mut descriptions: Vec<String> = Vec::new();
@@ -1426,6 +1439,16 @@ Transcribe and describe every attached image accurately and verbatim so a coding
         } else {
             item.name.trim().to_string()
         };
+        let prompt = format!(
+            "The user attached image {} of {} ({label}) to their message: {:?}.\n\
+Transcribe and describe this attached image accurately and verbatim so a coding agent working in another environment can see everything in it:\n\
+- Transcribe all visible text, headings, code, commands, file paths, PR/issue numbers, error messages, URLs, buttons, and labels faithfully.\n\
+- Briefly describe the UI/layout context (which app/window/screen it is).\n\
+- Never guess or invent anything not clearly visible in the image.",
+            idx + 1,
+            total_images,
+            user_message.trim()
+        );
 
         let resp = if is_anthropic {
             let Some((_, b64)) = item.data_url.split_once("base64,") else {
@@ -1440,7 +1463,7 @@ Transcribe and describe every attached image accurately and verbatim so a coding
             };
             let body = json!({
                 "model": provider.model,
-                "max_tokens": 1600,
+                "max_tokens": VISION_MAX_TOKENS,
                 "temperature": 0.1,
                 "messages": [{
                     "role": "user",
@@ -1473,16 +1496,12 @@ Transcribe and describe every attached image accurately and verbatim so a coding
                 .await
                 .map_err(|e| format!("Failed to inspect attached image '{label}' via Anthropic: {e}"))?
         } else {
-            let url = if base.ends_with("/chat/completions") {
-                base.to_string()
-            } else {
-                format!("{base}/chat/completions")
-            };
-            let body = json!({
+            let url = resolve_openai_chat_completions_url(base);
+            let mut body = json!({
                 "model": provider.model,
                 "stream": false,
                 "temperature": 0.1,
-                "max_tokens": 1600,
+                "max_tokens": VISION_MAX_TOKENS,
                 "messages": [{
                     "role": "user",
                     "content": [
@@ -1494,6 +1513,11 @@ Transcribe and describe every attached image accurately and verbatim so a coding
                     ]
                 }]
             });
+            // Keep transcription fast and prevent reasoning models (e.g. qwen4)
+            // from burning the output token cap on hidden chain-of-thought.
+            if is_local_or_ollama {
+                body["reasoning_effort"] = json!("none");
+            }
             let mut req = client.post(&url).json(&body);
             if let Some(ref key) = provider.api_key {
                 if !key.trim().is_empty() {
@@ -1635,10 +1659,13 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
                     "event": "turn_phase",
                     "data": { "label": "Inspecting attached image…" }
                 }));
-                let vision_provider = request.vision_provider.as_ref().ok_or_else(|| {
-                    "Cannot send attached images to a Remote VM without an active vision-capable model."
-                        .to_string()
-                })?;
+                let Some(vision_provider) = request.vision_provider.as_ref() else {
+                    state.turns.lock().await.remove(&request.thread_id);
+                    return Err(
+                        "Cannot send attached images to a Remote VM without an active vision-capable model."
+                            .to_string(),
+                    );
+                };
                 let visual_summary = tokio::select! {
                     _ = cancel.cancelled() => {
                         state.turns.lock().await.remove(&request.thread_id);
@@ -1648,7 +1675,13 @@ pub async fn atomic_agent_run_turn<R: Runtime>(
                         vision_provider,
                         &request.attachments,
                         &request.message,
-                    ) => res?,
+                    ) => match res {
+                        Ok(summary) => summary,
+                        Err(err) => {
+                            state.turns.lock().await.remove(&request.thread_id);
+                            return Err(err);
+                        }
+                    },
                 };
                 composed_message.push_str(&format!(
                     "\n\n<atomic_attached_images>\nThe user attached image(s) that were inspected directly by the local vision model. Treat the transcription below as the exact contents of the attached image(s):\n\n{visual_summary}\n</atomic_attached_images>"
@@ -2565,6 +2598,17 @@ mod tests {
             "none"
         );
 
+        let req_xhigh = SyncProviderRequest {
+            reasoning_effort: Some("xhigh".into()),
+            ..req.clone()
+        };
+        let (serialized_xhigh, _, _) = merge_provider_into_config(None, &req_xhigh).unwrap();
+        let parsed_xhigh: Value = serde_json::from_str(&serialized_xhigh).unwrap();
+        assert_eq!(
+            parsed_xhigh["llm"]["providers"][0]["extraBody"]["reasoning_effort"],
+            "xhigh"
+        );
+
         let req_auto = SyncProviderRequest {
             reasoning_effort: None,
             ..req
@@ -2572,6 +2616,26 @@ mod tests {
         let (serialized_auto, _, _) = merge_provider_into_config(None, &req_auto).unwrap();
         let parsed_auto: Value = serde_json::from_str(&serialized_auto).unwrap();
         assert!(parsed_auto["llm"]["providers"][0].get("extraBody").is_none());
+    }
+
+    #[test]
+    fn resolves_openai_chat_completions_url_with_v1_normalization() {
+        assert_eq!(
+            resolve_openai_chat_completions_url("http://localhost:11434"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_chat_completions_url("http://localhost:11434/v1/"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_chat_completions_url("https://generativelanguage.googleapis.com/v1beta/openai"),
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(
+            resolve_openai_chat_completions_url("http://localhost:11434/v1/chat/completions"),
+            "http://localhost:11434/v1/chat/completions"
+        );
     }
 
     #[test]

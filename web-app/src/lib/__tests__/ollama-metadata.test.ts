@@ -67,7 +67,7 @@ describe('ollama-metadata', () => {
     expect(lookupOllamaModelContext(map, 'qwen4:latest')).toBe(65536)
   })
 
-  it('extracts vision, tools, num_ctx, and model_info context_length from /api/show', () => {
+  it('extracts vision, tools, thinking levels, num_ctx, and model_info context_length from /api/show', () => {
     const gemma = parseOllamaShow(
       JSON.stringify({
         capabilities: ['completion', 'vision', 'tools'],
@@ -83,8 +83,58 @@ describe('ollama-metadata', () => {
         ModelCapabilities.VISION,
         ModelCapabilities.TOOLS,
       ],
+      reasoning: { supportsThinking: false },
       modelMaxContextLength: 131072,
       contextLength: 131072,
+    })
+
+    // Qwen4 exposes exact named thinking effort levels (off, low, high, xhigh).
+    const qwen4 = parseOllamaShow(
+      JSON.stringify({
+        capabilities: ['completion', 'vision', 'tools', 'thinking'],
+        thinking: {
+          values: [false, 'off', 'low', 'high', 'xhigh'],
+          default: 'high',
+        },
+        model_info: { 'qwen4.context_length': 262144 },
+      })
+    )
+    expect(qwen4?.capabilities).toContain('reasoning')
+    expect(qwen4?.reasoning).toEqual({
+      supportsThinking: true,
+      canDisable: true,
+      effortKwarg: 'reasoning_effort',
+      effortValues: ['low', 'high', 'xhigh'],
+      offValue: 'none',
+    })
+
+    // GLM 5.3 supports low/high/max without Off.
+    const glm53 = parseOllamaShow(
+      JSON.stringify({
+        capabilities: ['completion', 'tools', 'thinking'],
+        thinking: { values: ['low', 'high', 'max'], default: 'max' },
+      })
+    )
+    expect(glm53?.reasoning).toEqual({
+      supportsThinking: true,
+      canDisable: false,
+      effortKwarg: 'reasoning_effort',
+      effortValues: ['low', 'high', 'max'],
+    })
+
+    // Boolean-only thinking model (e.g. Gemma 4) exposes only Off / High.
+    const gemmaThink = parseOllamaShow(
+      JSON.stringify({
+        capabilities: ['completion', 'vision', 'thinking'],
+        thinking: { values: [false, true], default: false },
+      })
+    )
+    expect(gemmaThink?.reasoning).toEqual({
+      supportsThinking: true,
+      canDisable: true,
+      effortKwarg: 'reasoning_effort',
+      effortValues: ['high'],
+      offValue: 'none',
     })
 
     // Explicit Modelfile `num_ctx` overrides architecture max context (and caps to it).
@@ -127,7 +177,11 @@ describe('ollama-metadata', () => {
           const body = JSON.parse(args.body ?? '{}') as { model: string }
           if (body.model === 'qwen4:35b-a3b-q4_K_M') {
             return JSON.stringify({
-              capabilities: ['completion', 'vision', 'tools'],
+              capabilities: ['completion', 'vision', 'tools', 'thinking'],
+              thinking: {
+                values: [false, 'off', 'low', 'high', 'xhigh'],
+                default: 'high',
+              },
               model_info: { 'qwen4.context_length': 262144 },
             })
           }
@@ -158,23 +212,32 @@ describe('ollama-metadata', () => {
       ]
     )
 
-    // Loaded in /api/ps -> uses live 49152
+    // Loaded in /api/ps -> uses live 49152 and Qwen4 thinking levels
     expect(enriched[0]).toEqual({
       id: 'qwen4:35b-a3b-q4_K_M',
       contextLength: 49152,
-      capabilities: ['completion', 'vision', 'tools'],
+      capabilities: ['completion', 'vision', 'tools', 'reasoning'],
+      reasoning: {
+        supportsThinking: true,
+        canDisable: true,
+        effortKwarg: 'reasoning_effort',
+        effortValues: ['low', 'high', 'xhigh'],
+        offValue: 'none',
+      },
     })
     // Idle with 1M native max -> capped by OLLAMA_CONTEXT_LENGTH=131072
     expect(enriched[1]).toEqual({
       id: 'mistral-5-nano:latest',
       contextLength: 131072,
       capabilities: ['completion', 'tools'],
+      reasoning: { supportsThinking: false },
     })
     // Idle with 32K native max -> capped by model max (32768 < 131072)
     expect(enriched[2]).toEqual({
       id: 'gemma4:31b-it-qat',
       contextLength: 32768,
       capabilities: ['completion', 'vision'],
+      reasoning: { supportsThinking: false },
     })
   })
 
